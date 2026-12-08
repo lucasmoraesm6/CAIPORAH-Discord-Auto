@@ -31,7 +31,7 @@ function modalResponse() {
     type: 9,
     data: {
       custom_id: "member_request",
-      title: "Solicitação de entrada",
+      title: "Certificação Brabos RP",
       components: [
         {
           type: 18,
@@ -48,15 +48,15 @@ function modalResponse() {
         },
         {
           type: 18,
-          label: "RG (opcional, se exigido pela equipe)",
+          label: "Seu RG",
           component: {
             type: 4,
             custom_id: "rg",
             style: 1,
             min_length: 1,
             max_length: 30,
-            required: false,
-            placeholder: "Não informe se não for necessário"
+            required: true,
+            placeholder: "Digite seu RG no Brabos RP"
           }
         }
       ]
@@ -282,10 +282,157 @@ async function founderCommand(interaction, env, command) {
   })) } });
 }
 
+
+function normalizeName(value) {
+  return (value || "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9]/g, "");
+}
+
+function channelGuide(name) {
+  const n = normalizeName(name);
+  const entries = [
+    ["boasvindas|welcome", "Canal de recepção. Confira as orientações iniciais, leia as regras e siga as etapas para liberar seu acesso."],
+    ["regras", "Leia todas as regras antes de participar. Respeite os membros e a equipe para manter a comunidade organizada."],
+    ["avisos|anuncios", "Canal oficial de comunicados. Apenas a equipe publica; acompanhe as notificações para não perder informações."],
+    ["escolhadecargos", "Escolha os cargos disponíveis para personalizar sua identificação e receber avisos dos assuntos que deseja acompanhar."],
+    ["novidades", "Acompanhe atualizações e mudanças do servidor. Evite conversas para manter os anúncios fáceis de encontrar."],
+    ["despedidas", "Espaço para acompanhar avisos de saída de membros. Use apenas para mensagens relacionadas às despedidas."],
+    ["niveis", "Acompanhe sua evolução e os níveis da comunidade. Participe de forma saudável, sem flood ou mensagens repetitivas."],
+    ["chatgeral|geral", "Converse sobre assuntos gerais da comunidade. Mantenha o respeito, evite spam e use canais específicos quando necessário."],
+    ["apresentacoes", "Apresente-se: diga como prefere ser chamado, seus jogos favoritos e o que gosta de fazer."],
+    ["midias|imagenseimagens", "Compartilhe imagens e fotos relacionadas à comunidade. Publique apenas conteúdo permitido e respeite a privacidade."],
+    ["videos|clipes", "Compartilhe vídeos, melhores momentos e clipes. Dê contexto ao link e não publique spam."],
+    ["sugestoes", "Envie ideias para melhorar o servidor. Explique sua sugestão com clareza e respeite opiniões diferentes."],
+    ["enquetes", "Participe das votações e enquetes. Vote com atenção e não tente manipular os resultados."],
+    ["conversagamer", "Converse sobre jogos, partidas, novidades e experiências gamer. Para assuntos específicos, use o canal do jogo."],
+    ["divulgacaodejogos", "Divulgue jogos e projetos relacionados à comunidade. Inclua uma descrição e evite repetir a mesma divulgação."],
+    ["gtasamp", "Converse sobre GTA San Andreas Multiplayer, servidores, mods e novidades. Respeite as regras de divulgação."],
+    ["brabosrpgeral", "Espaço geral da comunidade Brabos RP. Compartilhe novidades e converse sobre o servidor sem divulgar dados privados."],
+    ["outrosjogos", "Converse sobre jogos que não possuem canal próprio. Mantenha o assunto relacionado a games."],
+    ["abriratendimento|ticketsprivados", "Abra um atendimento para receber ajuda individual. Explique o problema e aguarde a equipe; não marque todos."],
+    ["duvidas", "Consulte e envie dúvidas sobre o servidor. Antes de perguntar, confira regras, avisos e instruções fixadas."],
+    ["denunciasinternas", "Canal reservado à equipe para registrar denúncias internas. Compartilhe apenas informações necessárias e preserve provas."],
+    ["suportedaequipe", "Canal de apoio da equipe. Use para tratar problemas operacionais e orientar atendimentos."],
+    ["listadeesperabrabos|listadeespera", "Acompanhe a fila e as atualizações de espera do Brabos RP. Não envie mensagens repetidas para acelerar sua posição."],
+    ["comosecertificar", "Leia os requisitos e o passo a passo para se certificar no Brabos RP. Depois, solicite pelo botão no canal de certificação."],
+    ["solicitarcertificacao", "Use o botão abaixo para abrir o formulário de certificação. Informe seu Nick e RG corretamente e aguarde a análise da equipe."],
+    ["statusdacertificacao", "Acompanhe os avisos e atualizações sobre sua certificação. Se houver pendência, siga a orientação da equipe."],
+    ["ajudacertificacao", "Canal de orientação para dúvidas sobre a certificação. Leia as instruções antes de abrir um atendimento."],
+    ["chatdaadministracao", "Espaço privado da administração para alinhamentos e decisões. Mantenha as conversas relacionadas à gestão."],
+    ["chatdamoderacao", "Espaço privado da moderação para coordenar ações e discutir ocorrências. Registre decisões importantes."],
+    ["registrose", "Consulte e registre ações administrativas e ocorrências. Mantenha os registros objetivos e completos."],
+    ["divulgacaodelives", "Divulgue suas transmissões ao vivo. Informe plataforma, horário e link; respeite o intervalo entre divulgações."],
+    ["divulgacaodevideos", "Compartilhe vídeos publicados nos seus canais. Inclua título ou resumo e evite links repetidos."],
+    ["divulgacaodecanais", "Apresente seus canais e projetos de conteúdo. Faça uma descrição curta e respeite as regras de divulgação."],
+    ["parcerias", "Espaço para propostas e comunicação de parcerias. Apresente sua comunidade, objetivo e contato."],
+    ["muralbrabos", "Mural de comunicados e informações importantes do Brabos RP. Consulte as publicações antes de perguntar."],
+    ["chatbrabos", "Conversa exclusiva dos membros Brabos. Mantenha o respeito e não compartilhe informações internas fora do grupo."],
+    ["recrutamentobunkercaiporah", "Confira as oportunidades e requisitos de recrutamento do Bunker CAIPORAH. Envie informações verdadeiras."],
+    ["formularioderecrutamento", "Preencha o formulário de recrutamento com atenção. Respostas incompletas ou falsas podem impedir a avaliação."],
+    ["avisoseoperacoes", "Acompanhe avisos, estratégias e operações do grupo. Leia as orientações antes de participar."],
+    ["mercadoenegocios", "Compartilhe ofertas, compras e negociações. Descreva valores e condições com clareza."],
+    ["provaseconquistas", "Publique provas, resultados e conquistas. Inclua contexto e evite editar imagens de forma enganosa."],
+    ["duvidasbrabos", "Tire dúvidas específicas sobre o grupo Brabos RP. Consulte o mural e os avisos antes de perguntar."],
+    ["botlogs", "Canal técnico para registros automáticos dos bots. Não envie mensagens comuns; avise a administração se notar erros."],
+    ["growyourserver", "Canal de integração e divulgação automática. Evite mensagens manuais para não misturar conteúdo da comunidade."]
+  ];
+  for (const [keys, guide] of entries) {
+    if (keys.split("|").some(key => n.includes(normalizeName(key)))) return guide;
+  }
+  return "Use este espaço para o assunto indicado pelo nome do canal. Mantenha o respeito, evite spam e siga as regras gerais do servidor.";
+}
+
+async function setupCommunity(env, guildId) {
+  let res = await discord(env, "/guilds/" + guildId + "/channels");
+  if (!res.ok) throw new Error("Não consegui consultar os canais do servidor.");
+  let channels = await res.json();
+  let categories = channels.filter(c => c.type === 4).sort((a,b) => a.position-b.position);
+  const cat = name => categories.find(c => normalizeName(c.name) === normalizeName(name));
+
+  const support = cat("SUPORTE");
+  if (support) {
+    const d = channels.filter(c => c.parent_id === support.id && c.type === 0 && normalizeName(c.name) === "duvidas").sort((a,b) => a.position-b.position);
+    if (d.length > 1) await discord(env, "/channels/" + d[1].id, { method: "PATCH", body: JSON.stringify({ name: "duvidas-frequentes" }) });
+  }
+  const access = cat("ACESSO BRABOS RP");
+  if (access) {
+    const d = channels.filter(c => c.parent_id === access.id && c.type === 0 && normalizeName(c.name) === "solicitarcertificacao").sort((a,b) => a.position-b.position);
+    if (d.length > 1) await discord(env, "/channels/" + d[1].id, { method: "PATCH", body: JSON.stringify({ name: "ajuda-certificacao" }) });
+  }
+  const games = categories.filter(c => normalizeName(c.name) === "games");
+  if (games.length > 1) await discord(env, "/channels/" + games[1].id, { method: "PATCH", body: JSON.stringify({ name: "BRABOS RP • GERAL" }) });
+
+  res = await discord(env, "/guilds/" + guildId + "/channels");
+  channels = await res.json();
+  categories = channels.filter(c => c.type === 4);
+  const targetCat = name => categories.find(c => normalizeName(c.name) === normalizeName(name));
+  for (const ch of channels.filter(c => !c.parent_id && c.type === 0)) {
+    const n = normalizeName(ch.name);
+    const target = n === "botlogs" ? targetCat("EQUIPE") : n === "welcome" ? targetCat("INÍCIO") : null;
+    if (target) await discord(env, "/channels/" + ch.id, { method: "PATCH", body: JSON.stringify({ parent_id: target.id }) });
+  }
+
+  res = await discord(env, "/guilds/" + guildId + "/channels");
+  channels = await res.json();
+  let introCount = 0;
+  let panelChannel = null;
+  for (const ch of channels.filter(c => c.type === 0 || c.type === 5)) {
+    const guide = channelGuide(ch.name);
+    await discord(env, "/channels/" + ch.id, { method: "PATCH", body: JSON.stringify({ topic: guide.slice(0, 1024) }) });
+    const recent = await discord(env, "/channels/" + ch.id + "/messages?limit=20");
+    let exists = false;
+    if (recent.ok) {
+      const messages = await recent.json();
+      exists = messages.some(m => (m.embeds || []).some(e => e.footer && e.footer.text === "CAIPORAH • GUIA DO CANAL"));
+    }
+    if (!exists) {
+      const sent = await discord(env, "/channels/" + ch.id + "/messages", { method: "POST", body: JSON.stringify({
+        embeds: [{ title: "📌 Como usar este canal", description: guide, color: 0x8B5CF6, footer: { text: "CAIPORAH • GUIA DO CANAL" } }]
+      }) });
+      if (sent.ok) introCount++;
+    }
+    if (normalizeName(ch.name) === "solicitarcertificacao" && ch.parent_id) {
+      const parent = channels.find(c => c.id === ch.parent_id);
+      if (parent && normalizeName(parent.name) === "acessobrabosrp") panelChannel = ch;
+    }
+  }
+  if (!panelChannel) throw new Error("Não encontrei #solicitar-certificação dentro de ACESSO BRABOS RP.");
+  const recent = await discord(env, "/channels/" + panelChannel.id + "/messages?limit=30");
+  let hasPanel = false;
+  if (recent.ok) {
+    const messages = await recent.json();
+    hasPanel = messages.some(m => (m.components || []).some(row => (row.components || []).some(c => c.custom_id === "certification:open")));
+  }
+  if (!hasPanel) {
+    const sent = await discord(env, "/channels/" + panelChannel.id + "/messages", { method: "POST", body: JSON.stringify({
+      embeds: [{ title: "🏙️ Certificação • Brabos RP", description: "Quer liberar seu acesso ao Brabos RP? Leia primeiro as instruções em #como-se-certificar e clique no botão abaixo.\\n\\nO formulário solicita seu Nick e RG. Envie os dados corretos e aguarde a análise da equipe.", color: 0x8B5CF6, footer: { text: "CAIPORAH • Certificação oficial" } }],
+      components: [{ type: 1, components: [{ type: 2, style: 1, label: "Solicitar certificação", custom_id: "certification:open", emoji: { name: "📝" } }] }]
+    }) });
+    if (!sent.ok) throw new Error("Não consegui publicar o botão de certificação.");
+  }
+  return { introCount, panelChannelId: panelChannel.id };
+}
+
 async function handleInteraction(interaction, env) {
   if (interaction.type === 1) return json({ type: 1 });
 
 
+
+
+  if (interaction.type === 2 && interaction.data.name === "configurar-comunidade") {
+    const guildId = interaction.guild_id;
+    const actorId = interaction.member?.user?.id;
+    const guildRes = await discord(env, "/guilds/" + guildId);
+    const guild = guildRes.ok ? await guildRes.json() : null;
+    if (guildId !== "1579525325849763842" || !guild || guild.owner_id !== actorId) {
+      return json({ type: 4, data: { content: "Somente o dono do servidor pode organizar os canais e publicar o painel.", flags: 64 } });
+    }
+    try {
+      const result = await setupCommunity(env, guildId);
+      return json({ type: 4, data: { content: "Organização concluída! 💜\\n• " + result.introCount + " introduções publicadas.\\n• Tópicos dos canais atualizados.\\n• Painel de certificação publicado em <#" + result.panelChannelId + ">.\\n• Duplicações renomeadas e canais soltos organizados, sem apagar conteúdo.", flags: 64 } });
+    } catch (error) {
+      return json({ type: 4, data: { content: error.message || "Não consegui concluir a organização.", flags: 64 } });
+    }
+  }
 
   if (interaction.type === 2 && interaction.data.name === "configurar-fundador") {
     const guildId = interaction.guild_id;
@@ -326,24 +473,28 @@ async function handleInteraction(interaction, env) {
     return json(modalResponse());
   }
 
+  if (interaction.type === 3 && interaction.data.custom_id === "certification:open") {
+    return json(modalResponse());
+  }
+
   if (interaction.type === 5 && interaction.data.custom_id === "member_request") {
     const nickname = getField(interaction.data, "nickname").trim();
     const rg = getField(interaction.data, "rg").trim();
     const user = interaction.member?.user || interaction.user;
     const guildId = interaction.guild_id;
 
-    if (!nickname || !user || !guildId || guildId !== "1579525325849763842") {
+    if (!nickname || !rg || !user || !guildId || guildId !== "1579525325849763842") {
       return json({ type: 4, data: { content: "Não foi possível validar sua solicitação.", flags: 64 } });
     }
 
     const message = {
       embeds: [{
-        title: "Nova solicitação de entrada",
+        title: "Nova solicitação de certificação • Brabos RP",
         color: 0x8B5CF6,
         fields: [
           { name: "Membro", value: `<@${user.id}> (${user.id})` },
           { name: "Nick", value: nickname },
-          ...(rg ? [{ name: "RG informado", value: rg }] : [])
+          { name: "RG", value: rg }
         ],
         footer: { text: "CAIPORAH BOT • revisão da equipe" },
         timestamp: new Date().toISOString()
