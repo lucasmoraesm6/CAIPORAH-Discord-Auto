@@ -172,7 +172,8 @@ export async function handleBunker(interaction, env) {
     const embeds = app.embeds.map(e => ({ ...e }));
     const applicantNick = (app.embeds || []).flatMap(e => e.fields || []).find(f => norm(f.name).includes("nickdopersonagem"))?.value || "Não informado";
     if (action === "wait") {
-      const waitChannel = list.find(c => c.type === 0 && norm(c.name).includes("listadeespera"));
+      const brabosCategory = list.find(c => c.type === 4 && norm(c.name) === "brabosrp");
+      const waitChannel = brabosCategory && list.find(c => c.type === 0 && c.parent_id === brabosCategory.id && norm(c.name).includes("listadeespera"));
       if (!waitChannel) return reply({ type: 4, data: { content: "Não encontrei o canal existente de Lista de espera. Nenhuma decisão foi aplicada.", flags: 64 } });
       const posted = await api(env, "/channels/" + waitChannel.id + "/messages", { method: "POST", body: JSON.stringify({
         embeds: [{
