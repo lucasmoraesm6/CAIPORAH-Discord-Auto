@@ -82,6 +82,12 @@ async function getRoleIdByName(env, guildId, roleName) {
 }
 
 async function hasSupportRole(env, guildId, userId) {
+  // O proprietário do servidor pode revisar solicitações mesmo sem o cargo Staff.
+  const guildResponse = await discord(env, `/guilds/${guildId}`);
+  if (!guildResponse.ok) return false;
+  const guild = await guildResponse.json();
+  if (guild.owner_id === userId) return true;
+
   const supportRoleId = await getRoleIdByName(env, guildId, "Staff");
   const response = await discord(env, `/guilds/${guildId}/members/${userId}`);
   if (!response.ok) return false;
