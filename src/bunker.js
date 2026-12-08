@@ -71,9 +71,9 @@ export async function configureBunker(env) {
     const sent = await api(env, "/channels/" + panel.id + "/messages", {
       method: "POST", body: JSON.stringify({
         embeds: [{
-          title: "🛡️ BUNKER CAIPORAH • RECRUTAMENTO",
-          description: "Quer fazer parte do BUNKER? Clique abaixo e responda às **10 perguntas** sobre interpretação, regras e postura no RP.\n\nA inscrição será enviada somente para o canal privado da ADM. A equipe poderá **aprovar**, colocar na **lista de espera** ou **reprovar**.",
-          color: 0x8B5CF6, footer: { text: "CAIPORAH • Recrutamento oficial" }
+          title: "🛡️  BUNKER  |  PROCESSO SELETIVO",
+          description: "╭━━━━━━━━━━━━━━━━━━╮\n      **RECRUTAMENTO OFICIAL**\n╰━━━━━━━━━━━━━━━━━━╯\n\nEstá pronto para fazer parte do BUNKER?\n\n📋 **COMO FUNCIONA**\nResponda às 10 perguntas com atenção e sinceridade. A equipe avaliará seu conhecimento de RP e sua postura.\n\n🔎 **ETAPAS DA SELEÇÃO**\n`01` • Preencha sua ficha\n`02` • Aguarde a análise da Staff\n`03` • Receba o resultado\n\n🏷️ **RESULTADOS POSSÍVEIS**\n🟢 Aprovado  •  🟡 Lista de espera  •  🔴 Reprovado\n\n👇 **Toque no botão abaixo para iniciar sua inscrição.**",
+          color: 0x8B5CF6, fields: [{ name: "📌 IMPORTANTE", value: "Use os dados do seu personagem e responda todas as perguntas de forma clara." }], footer: { text: "CAIPORAH  •  BUNKER RECRUTAMENTO" }
         }],
         components: [{ type: 1, components: [{ type: 2, style: 1, label: "Fazer inscrição no BUNKER", custom_id: "bunker:apply", emoji: { name: "📋" } }] }]
       })
@@ -97,8 +97,8 @@ function modal(second = false, messageId = "") {
     ["b_prisao", "Seu personagem foi preso", "Como você continuaria a interpretação?"],
     ["b_motivo", "Por que devemos aprovar você?", "O que você pode agregar ao BUNKER?"]
   ] : [
-    ["b_nick", "Nick do personagem", "Nome usado no RP."],
-    ["b_idade", "Idade do personagem", "Idade do personagem no RP."],
+    ["b_nick", "Nick do personagem", "Digite o nick exato do personagem."],
+    ["b_rg", "RG do personagem", "Digite o RG/ID do personagem no servidor."],
     ["b_exp", "Experiência em RP", "Conte sua experiência em servidores RP."],
     ["b_rdm", "O que é RDM?", "Explique com suas palavras e dê um exemplo."],
     ["b_vdm", "O que é VDM?", "Explique com suas palavras e dê um exemplo."]
@@ -124,7 +124,7 @@ export async function handleBunker(interaction, env) {
     const list = await channels(env);
     const review = list.find(c => c.type === 0 && c.parent_id === list.find(x => x.type === 4 && norm(x.name) === "brabosrp")?.id && norm(c.name) === "admrecrutamentobunker");
     if (!review) return reply({ type: 4, data: { content: "O painel ainda não foi configurado. Avise a Staff.", flags: 64 } });
-    const questions = [["Nick do personagem","b_nick"],["Idade do personagem","b_idade"],["Experiência em RP","b_exp"],["O que é RDM?","b_rdm"],["O que é VDM?","b_vdm"]];
+    const questions = [["Nick do personagem","b_nick"],["RG do personagem","b_rg"],["Experiência em RP","b_exp"],["O que é RDM?","b_rdm"],["O que é VDM?","b_vdm"]];
     const r = await api(env, "/channels/" + review.id + "/messages", { method: "POST", body: JSON.stringify({
       embeds: [{ title: "📝 Inscrição BUNKER • Em andamento", description: "Candidato: <@" + user.id + ">\nID: " + user.id + "\n**Parte 1 de 2 recebida.**", color: 0x8B5CF6, fields: questions.map(([n,id]) => ({ name:n, value:field(interaction.data,id).slice(0,1024) })), footer: { text: "BUNKER • RECRUTAMENTO" }, timestamp: new Date().toISOString() }]
     })});
