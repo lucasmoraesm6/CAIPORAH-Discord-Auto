@@ -95,8 +95,79 @@ async function hasSupportRole(env, guildId, userId) {
   return (member.roles || []).includes(supportRoleId);
 }
 
+
+async function createBrabosCategory(env, guildId) {
+  const rolesResponse = await discord(env, `/guilds/${guildId}/roles`);
+  if (!rolesResponse.ok) throw new Error("Não consegui consultar os cargos.");
+  const roles = await rolesResponse.json();
+  const memberRole = roles.find((r) => r.name.toLowerCase() === "membro");
+  const staffRole = roles.find((r) => r.name.toLowerCase() === "staff");
+  if (!memberRole || !staffRole) throw new Error('Preciso dos cargos "Membro" e "Staff".');
+
+  const categoryName = "Os Brabos";
+  const existing = await discord(env, `/guilds/${guildId}/channels`);
+  if (!existing.ok) throw new Error("Não consegui consultar os canais.");
+  const channels = await existing.json();
+  if (channels.some((c) => c.name.toLowerCase() === categoryName.toLowerCase() && c.type === 4)) {
+    throw new Error('A categoria "Os Brabos" já existe.');
+  }
+
+  const overwrites = [
+    { id: guildId, type: 0, deny: "1024" },
+    { id: memberRole.id, type: 0, allow: "1024" },
+    { id: staffRole.id, type: 0, allow: "1024" }
+  ];
+  const categoryResponse = await discord(env, `/guilds/${guildId}/channels`, {
+    method: "POST",
+    body: JSON.stringify({ name: categoryName, type: 4, permission_overwrites: overwrites })
+  });
+  if (!categoryResponse.ok) throw new Error("Falha ao criar a categoria. Confira se o bot tem Gerenciar Canais.");
+  const category = await categoryResponse.json();
+
+  const channelSpecs = [
+    { name: "bate-papo", type: 0, permission_overwrites: [
+      { id: guildId, type: 0, deny: "1024" },
+      { id: memberRole.id, type: 0, allow: "68608" },
+      { id: staffRole.id, type: 0, allow: "68608" }
+    ]},
+    { name: "midia-e-clipes", type: 0, permission_overwrites: [
+      { id: guildId, type: 0, deny: "1024" },
+      { id: memberRole.id, type: 0, allow: "68608" },
+      { id: staffRole.id, type: 0, allow: "68608" }
+    ]},
+    { name: "sala-dos-brabos", type: 2, permission_overwrites: [
+      { id: guildId, type: 0, deny: "1024" },
+      { id: memberRole.id, type: 0, allow: "1049600" },
+      { id: staffRole.id, type: 0, allow: "1049600" }
+    ]}
+  ];
+  for (const spec of channelSpecs) {
+    const response = await discord(env, `/guilds/${guildId}/channels`, {
+      method: "POST",
+      body: JSON.stringify({ ...spec, parent_id: category.id })
+    });
+    if (!response.ok) throw new Error(`Categoria criada, mas falhou ao criar o canal ${spec.name}.`);
+  }
+  return category.id;
+}
+
 async function handleInteraction(interaction, env) {
   if (interaction.type === 1) return json({ type: 1 });
+
+
+  if (interaction.type === 2 && interaction.data.name === "criar-os-brabos") {
+    const guildId = interaction.guild_id;
+    const actorId = interaction.member?.user?.id;
+    if (guildId !== "1579525325849763842" || !actorId || !(await hasSupportRole(env, guildId, actorId))) {
+      return json({ type: 4, data: { content: "Somente o dono do servidor ou a Staff pode executar este comando.", flags: 64 } });
+    }
+    try {
+      await createBrabosCategory(env, guildId);
+      return json({ type: 4, data: { content: 'Categoria **Os Brabos** criada com os canais **#bate-papo**, **#midia-e-clipes** e **Sala dos Brabos**. Acesso liberado somente para **Membro** e **Staff**. 💜', flags: 64 } });
+    } catch (error) {
+      return json({ type: 4, data: { content: error.message || "Não consegui criar a categoria.", flags: 64 } });
+    }
+  }
 
   if (interaction.type === 2 && interaction.data.name === "solicitar") {
     return json(modalResponse());
