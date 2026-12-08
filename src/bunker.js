@@ -70,7 +70,7 @@ export async function configureBunker(env) {
   const panelPayload = {
     embeds: [{
       title: "🛡️  BUNKER  |  PROCESSO SELETIVO",
-      description: "╭━━━━━━━━━━━━━━━━━━╮\\n      **RECRUTAMENTO OFICIAL**\\n╰━━━━━━━━━━━━━━━━━━╯\\n\\nEstá pronto para fazer parte do BUNKER?\\n\\n📋 **COMO FUNCIONA**\\nResponda às 10 perguntas com atenção e sinceridade. A equipe avaliará seu conhecimento de RP e sua postura.\\n\\n🔎 **ETAPAS DA SELEÇÃO**\\n`01` • Preencha sua ficha\\n`02` • Aguarde a análise da Staff\\n`03` • Receba o resultado\\n\\n🏷️ **RESULTADOS POSSÍVEIS**\\n🟢 Aprovado  •  🟡 Lista de espera  •  🔴 Reprovado\\n\\n👇 **Toque no botão abaixo para iniciar sua inscrição.**",
+      description: "**RECRUTAMENTO OFICIAL**\n\nFaça parte do BUNKER. Para participar, preencha sua ficha com atenção e responda às 10 perguntas com sinceridade.\n\n**COMO FUNCIONA**\n1. Envie seus dados e responda ao formulário.\n2. A Staff analisa suas respostas.\n3. Você recebe o resultado da seleção.\n\n**RESULTADO DA ANÁLISE**\n🟢 Aprovado\n🟡 Lista de espera\n🔴 Reprovado\n\nClique em **Fazer inscrição no BUNKER** para começar.",
       color: 0x8B5CF6,
       fields: [{ name: "📌 IMPORTANTE", value: "Use os dados do seu personagem e responda todas as perguntas de forma clara." }],
       footer: { text: "CAIPORAH  •  BUNKER RECRUTAMENTO" }
