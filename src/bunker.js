@@ -65,21 +65,22 @@ export async function configureBunker(env) {
     review = await made.json();
   }
   const recent = await api(env, "/channels/" + panel.id + "/messages?limit=50");
-  let exists = false;
-  if (recent.ok) exists = (await recent.json()).some(m => (m.components || []).some(row => (row.components || []).some(c => c.custom_id === "bunker:apply")));
-  if (!exists) {
-    const sent = await api(env, "/channels/" + panel.id + "/messages", {
-      method: "POST", body: JSON.stringify({
-        embeds: [{
-          title: "🛡️  BUNKER  |  PROCESSO SELETIVO",
-          description: "╭━━━━━━━━━━━━━━━━━━╮\n      **RECRUTAMENTO OFICIAL**\n╰━━━━━━━━━━━━━━━━━━╯\n\nEstá pronto para fazer parte do BUNKER?\n\n📋 **COMO FUNCIONA**\nResponda às 10 perguntas com atenção e sinceridade. A equipe avaliará seu conhecimento de RP e sua postura.\n\n🔎 **ETAPAS DA SELEÇÃO**\n`01` • Preencha sua ficha\n`02` • Aguarde a análise da Staff\n`03` • Receba o resultado\n\n🏷️ **RESULTADOS POSSÍVEIS**\n🟢 Aprovado  •  🟡 Lista de espera  •  🔴 Reprovado\n\n👇 **Toque no botão abaixo para iniciar sua inscrição.**",
-          color: 0x8B5CF6, fields: [{ name: "📌 IMPORTANTE", value: "Use os dados do seu personagem e responda todas as perguntas de forma clara." }], footer: { text: "CAIPORAH  •  BUNKER RECRUTAMENTO" }
-        }],
-        components: [{ type: 1, components: [{ type: 2, style: 1, label: "Fazer inscrição no BUNKER", custom_id: "bunker:apply", emoji: { name: "📋" } }] }]
-      })
-    });
-    if (!sent.ok) throw new Error("Não consegui publicar o painel no canal Recrutamento Bunker.");
-  }
+  const messages = recent.ok ? await recent.json() : [];
+  const existingPanel = messages.find(m => (m.components || []).some(row => (row.components || []).some(c => c.custom_id === "bunker:apply")));
+  const panelPayload = {
+    embeds: [{
+      title: "🛡️  BUNKER  |  PROCESSO SELETIVO",
+      description: "╭━━━━━━━━━━━━━━━━━━╮\\n      **RECRUTAMENTO OFICIAL**\\n╰━━━━━━━━━━━━━━━━━━╯\\n\\nEstá pronto para fazer parte do BUNKER?\\n\\n📋 **COMO FUNCIONA**\\nResponda às 10 perguntas com atenção e sinceridade. A equipe avaliará seu conhecimento de RP e sua postura.\\n\\n🔎 **ETAPAS DA SELEÇÃO**\\n`01` • Preencha sua ficha\\n`02` • Aguarde a análise da Staff\\n`03` • Receba o resultado\\n\\n🏷️ **RESULTADOS POSSÍVEIS**\\n🟢 Aprovado  •  🟡 Lista de espera  •  🔴 Reprovado\\n\\n👇 **Toque no botão abaixo para iniciar sua inscrição.**",
+      color: 0x8B5CF6,
+      fields: [{ name: "📌 IMPORTANTE", value: "Use os dados do seu personagem e responda todas as perguntas de forma clara." }],
+      footer: { text: "CAIPORAH  •  BUNKER RECRUTAMENTO" }
+    }],
+    components: [{ type: 1, components: [{ type: 2, style: 1, label: "Fazer inscrição no BUNKER", custom_id: "bunker:apply", emoji: { name: "📋" } }] }]
+  };
+  const panelResult = existingPanel
+    ? await api(env, "/channels/" + panel.id + "/messages/" + existingPanel.id, { method: "PATCH", body: JSON.stringify(panelPayload) })
+    : await api(env, "/channels/" + panel.id + "/messages", { method: "POST", body: JSON.stringify(panelPayload) });
+  if (!panelResult.ok) throw new Error("Não consegui atualizar/publicar o painel no canal Recrutamento Bunker.");
   return { panelChannelId: panel.id, reviewChannelId: review.id };
 }
 function field(data, id) {
