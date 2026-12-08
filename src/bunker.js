@@ -137,8 +137,9 @@ export async function handleBunker(interaction, env) {
     const msgId = interaction.data.custom_id.split(":")[2];
     if (interaction.guild_id !== GUILD || !user || !msgId) return reply({ type: 4, data: { content: "Inscrição inválida.", flags: 64 } });
     const list = await channels(env);
-    const review = list.find(c => c.type === 0 && c.name === "analise-bunker");
+    const review = list.find(c => c.type === 0 && c.parent_id === list.find(x => x.type === 4 && norm(x.name) === "osbrabos")?.id && norm(c.name) === "admrecrutamentobunker");
     if (!review) return reply({ type: 4, data: { content: "Canal de análise não encontrado.", flags: 64 } });
+    if (!review) return reply({ type: 4, data: { content: "Canal privado de ADM do BUNKER não encontrado.", flags: 64 } });
     const get = await api(env, "/channels/" + review.id + "/messages/" + msgId);
     if (!get.ok) return reply({ type: 4, data: { content: "Não encontrei a primeira parte. Recomece pelo painel.", flags: 64 } });
     const original = await get.json();
@@ -160,7 +161,8 @@ export async function handleBunker(interaction, env) {
     const actor = interaction.member?.user?.id;
     if (interaction.guild_id !== GUILD || !(await staffCheck(env, actor))) return reply({ type: 4, data: { content: "Somente a Staff pode analisar inscrições.", flags: 64 } });
     const list = await channels(env);
-    const review = list.find(c => c.type === 0 && c.name === "analise-bunker");
+    const review = list.find(c => c.type === 0 && c.parent_id === list.find(x => x.type === 4 && norm(x.name) === "osbrabos")?.id && norm(c.name) === "admrecrutamentobunker");
+    if (!review) return reply({ type: 4, data: { content: "Canal privado de ADM do BUNKER não encontrado.", flags: 64 } });
     if (!review) return reply({ type: 4, data: { content: "Canal privado de ADM do BUNKER não encontrado.", flags: 64 } });
     const mr = await api(env, "/channels/" + review.id + "/messages/" + msgId);
     if (!mr.ok) return reply({ type: 4, data: { content: "Inscrição não encontrada.", flags: 64 } });
