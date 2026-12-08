@@ -1,3 +1,4 @@
+import { handleBunker, configureBunker } from "./bunker.js";
 const hexToBytes = (hex) => new Uint8Array((hex.match(/.{1,2}/g) || []).map((b) => parseInt(b, 16)));
 
 async function verifyDiscordRequest(body, signature, timestamp, publicKey) {
@@ -417,6 +418,8 @@ async function setupCommunity(env, guildId) {
 }
 
 async function handleInteraction(interaction, env) {
+  const bunkerResponse = await handleBunker(interaction, env);
+  if (bunkerResponse) return bunkerResponse;
   if (interaction.type === 1) return json({ type: 1 });
 
 
@@ -584,6 +587,29 @@ export default {
 
     try {
       const interaction = JSON.parse(body);
+      if (interaction.type === 2 && interaction.data?.name === "configurar-bunker") {
+        const accepted = json({ type: 5, data: { flags: 64 } });
+        ctx.waitUntil((async () => {
+          let message;
+          try {
+            const guildId = interaction.guild_id;
+            const actorId = interaction.member?.user?.id;
+            if (guildId !== "1579525325849763842" || !(await isFounderOrOwner(env, guildId, actorId))) {
+              message = "Somente o Fundador ou dono pode configurar o recrutamento do BUNKER.";
+            } else {
+              const ids = await configureBunker(env);
+              message = "Painel do BUNKER configurado! 💜\\n• Categoria **BUNKER • RECRUTAMENTO** criada/verificada.\\n• Painel: <#" + ids["inscricoes-bunker"] + ">.\\n• Análise privada: <#" + ids["analise-bunker"] + ">.\\n• Canais privados de aprovados, espera e reprovados prontos.";
+            }
+          } catch (error) {
+            message = error.message || "Não consegui configurar o BUNKER.";
+          }
+          await fetch("https://discord.com/api/v10/webhooks/" + interaction.application_id + "/" + interaction.token + "/messages/@original", {
+            method: "PATCH", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: message })
+          });
+        })());
+        return accepted;
+      }
       if (interaction.type === 2 && interaction.data?.name === "configurar-comunidade") {
         const accepted = json({ type: 5, data: { flags: 64 } });
         ctx.waitUntil((async () => {
