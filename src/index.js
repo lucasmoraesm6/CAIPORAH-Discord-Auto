@@ -1,4 +1,13 @@
-import { verifyKey } from "discord-interactions";
+const hexToBytes = (hex) => new Uint8Array((hex.match(/.{1,2}/g) || []).map((b) => parseInt(b, 16)));
+
+async function verifyDiscordRequest(body, signature, timestamp, publicKey) {
+  try {
+    const key = await crypto.subtle.importKey("raw", hexToBytes(publicKey), { name: "Ed25519" }, false, ["verify"]);
+    return await crypto.subtle.verify("Ed25519", key, hexToBytes(signature), new TextEncoder().encode(timestamp + body));
+  } catch {
+    return false;
+  }
+}
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -175,7 +184,7 @@ export default {
       return new Response("Missing Discord signature", { status: 401 });
     }
 
-    const valid = await verifyKey(body, signature, timestamp, env.DISCORD_PUBLIC_KEY);
+    const valid = await verifyDiscordRequest(body, signature, timestamp, env.DISCORD_PUBLIC_KEY);
     if (!valid) return new Response("Invalid request signature", { status: 401 });
 
     try {
