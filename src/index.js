@@ -144,7 +144,7 @@ async function handleInteraction(interaction, env) {
     const guildId = interaction.guild_id;
     const actorId = interaction.member?.user?.id;
 
-    if (!["approve", "reject"].includes(action) || guildId !== env.GUILD_ID || !actorId) {
+    if (!["approve", "reject"].includes(action) || guildId !== "1579525325849763842" || !actorId) {
       return json({ type: 4, data: { content: "Ação inválida.", flags: 64 } });
     }
 
