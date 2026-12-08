@@ -169,13 +169,27 @@ export async function handleBunker(interaction, env) {
     const app = await mr.json();
     if (!(app.components || []).length) return reply({ type: 4, data: { content: "Esta inscrição já foi analisada.", flags: 64 } });
     const status = action === "approve" ? "APROVADO" : action === "wait" ? "LISTA DE ESPERA" : "REPROVADO";
-    const color = action === "approve" ? 0x22C55E : action === "wait" ? 0xEAB308 : 0xEF4444;
     const embeds = app.embeds.map(e => ({ ...e }));
+    const applicantNick = (app.embeds || []).flatMap(e => e.fields || []).find(f => norm(f.name).includes("nickdopersonagem"))?.value || "Não informado";
+    if (action === "wait") {
+      const waitChannel = list.find(c => c.type === 0 && norm(c.name).includes("listadeespera"));
+      if (!waitChannel) return reply({ type: 4, data: { content: "Não encontrei o canal existente de Lista de espera. Nenhuma decisão foi aplicada.", flags: 64 } });
+      const posted = await api(env, "/channels/" + waitChannel.id + "/messages", { method: "POST", body: JSON.stringify({
+        embeds: [{
+          title: "⏳ BUNKER • LISTA DE ESPERA",
+          description: "**Personagem:** " + applicantNick.slice(0, 200) + "\\n**Candidato:** <@" + applicant + ">\\n**ID:** " + applicant + "\\n**Inscrição:** [Ver análise](https://discord.com/channels/" + GUILD + "/" + review.id + "/" + msgId + ")",
+          color: 0xEAB308,
+          footer: { text: "Adicionado por " + (interaction.member?.user?.username || "Staff") },
+          timestamp: new Date().toISOString()
+        }]
+      })});
+      if (!posted.ok) return reply({ type: 4, data: { content: "Não consegui publicar o candidato no canal Lista de espera. A inscrição continua sem decisão.", flags: 64 } });
+    }
     embeds[0].title = "🛡️ BUNKER • " + status;
     embeds[0].fields = [...(embeds[0].fields || []), { name: "Decisão da Staff", value: status + " por <@" + actor + ">" }];
     const patch = await api(env, "/channels/" + review.id + "/messages/" + msgId, { method: "PATCH", body: JSON.stringify({ embeds, components: [] }) });
     if (!patch.ok) return reply({ type: 4, data: { content: "Não consegui atualizar a inscrição.", flags: 64 } });
-    return reply({ type: 4, data: { content: "Inscrição marcada como **" + status + "**. O registro foi atualizado neste canal privado. 💜", flags: 64 } });
+    return reply({ type: 4, data: { content: action === "wait" ? "Candidato enviado para o canal **Lista de espera** e inscrição atualizada! 💜" : "Inscrição marcada como **" + status + "**. 💜", flags: 64 } });
   }
   return null;
 }
