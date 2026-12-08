@@ -151,9 +151,162 @@ async function createBrabosCategory(env, guildId) {
   return category.id;
 }
 
+
+async function isFounderOrOwner(env, guildId, userId) {
+  const g = await discord(env, `/guilds/${guildId}`);
+  if (!g.ok) return false;
+  const guild = await g.json();
+  if (guild.owner_id === userId) return true;
+  const rolesRes = await discord(env, `/guilds/${guildId}/roles`);
+  const memberRes = await discord(env, `/guilds/${guildId}/members/${userId}`);
+  if (!rolesRes.ok || !memberRes.ok) return false;
+  const roles = await rolesRes.json();
+  const member = await memberRes.json();
+  const founder = roles.find(r => ["fundador", "founder"].includes(r.name.toLowerCase()));
+  return !!founder && (member.roles || []).includes(founder.id);
+}
+
+async function inFounderCommandsChannel(env, guildId, channelId) {
+  const res = await discord(env, `/guilds/${guildId}/channels`);
+  if (!res.ok) return false;
+  const channels = await res.json();
+  const channel = channels.find(c => c.id === channelId);
+  if (!channel || channel.name !== "comandos-fundador" || !channel.parent_id) return false;
+  const category = channels.find(c => c.id === channel.parent_id && c.type === 4);
+  return !!category && category.name.toLowerCase() === "fundador";
+}
+
+async function setupFounderArea(env, guildId) {
+  const rolesRes = await discord(env, `/guilds/${guildId}/roles`);
+  if (!rolesRes.ok) throw new Error("Não consegui consultar os cargos do servidor.");
+  const roles = await rolesRes.json();
+  const founder = roles.find(r => ["fundador", "founder"].includes(r.name.toLowerCase()));
+  if (!founder) throw new Error('Não encontrei o cargo "Fundador" ou "Founder". Crie esse cargo primeiro.');
+  const channelsRes = await discord(env, `/guilds/${guildId}/channels`);
+  if (!channelsRes.ok) throw new Error("Não consegui consultar as categorias e canais.");
+  const channels = await channelsRes.json();
+  let category = channels.find(c => c.type === 4 && c.name.toLowerCase() === "fundador");
+  const perms = [
+    { id: guildId, type: 0, deny: "1024" },
+    { id: founder.id, type: 0, allow: "2147552256" }
+  ];
+  if (!category) {
+    const made = await discord(env, `/guilds/${guildId}/channels`, {
+      method: "POST",
+      body: JSON.stringify({ name: "Fundador", type: 4, permission_overwrites: perms })
+    });
+    if (!made.ok) throw new Error("Falha ao criar a categoria. Confira se o bot tem Gerenciar Canais.");
+    category = await made.json();
+  }
+  let channel = channels.find(c => c.type === 0 && c.name === "comandos-fundador" && c.parent_id === category.id);
+  if (!channel) {
+    const made = await discord(env, `/guilds/${guildId}/channels`, {
+      method: "POST",
+      body: JSON.stringify({ name: "comandos-fundador", type: 0, parent_id: category.id, permission_overwrites: perms })
+    });
+    if (!made.ok) throw new Error("A categoria foi criada, mas não consegui criar o canal privado.");
+    channel = await made.json();
+  }
+  return { categoryId: category.id, channelId: channel.id, roleName: founder.name };
+}
+
+async function founderCommand(interaction, env, command) {
+  const guildId = interaction.guild_id;
+  const userId = interaction.member?.user?.id;
+  if (guildId !== "1579525325849763842" || !userId ||
+      !(await isFounderOrOwner(env, guildId, userId))) {
+    return json({ type: 4, data: { content: "Este comando é exclusivo do cargo Fundador.", flags: 64 } });
+  }
+  if (!(await inFounderCommandsChannel(env, guildId, interaction.channel_id))) {
+    return json({ type: 4, data: { content: "Use este comando dentro de **#comandos-fundador**.", flags: 64 } });
+  }
+
+  const channelsRes = await discord(env, `/guilds/${guildId}/channels`);
+  const rolesRes = await discord(env, `/guilds/${guildId}/roles`);
+  if (!channelsRes.ok || !rolesRes.ok) {
+    return json({ type: 4, data: { content: "Não consegui consultar os dados do servidor.", flags: 64 } });
+  }
+  const channels = await channelsRes.json();
+  const roles = await rolesRes.json();
+
+  if (command === "fundador-ajuda") {
+    return json({ type: 4, data: { flags: 64, embeds: [{
+      title: "CAIPORAH • Central do Fundador",
+      color: 0x8B5CF6,
+      description: [
+        "`/fundador-ajuda` — mostra esta central.",
+        "`/fundador-listar` — lista categorias e canais.",
+        "`/fundador-cargos` — lista cargos e IDs.",
+        "`/fundador-canais` — resumo da estrutura de canais."
+      ].join("\n")
+    }] } });
+  }
+
+  if (command === "fundador-cargos") {
+    const lines = roles.map(r => `• **${r.name}** — \`${r.id}\`${r.managed ? " (integração)" : ""}`);
+    const chunks = [];
+    let part = "";
+    for (const line of lines) { if ((part + "\n" + line).length > 3800) { chunks.push(part); part = ""; } part += (part ? "\n" : "") + line; }
+    if (part) chunks.push(part);
+    return json({ type: 4, data: { flags: 64, embeds: chunks.slice(0, 4).map((description, i) => ({
+      title: `Cargos do servidor (${i + 1}/${Math.min(chunks.length, 4)})`, color: 0x8B5CF6, description
+    })) } });
+  }
+
+  const categories = channels.filter(c => c.type === 4).sort((a,b) => a.position-b.position);
+  const lines = [];
+  for (const cat of categories) {
+    const children = channels.filter(c => c.parent_id === cat.id).sort((a,b) => a.position-b.position);
+    lines.push(`📁 **${cat.name}** (${children.length})`);
+    for (const ch of children) lines.push(`  ${ch.type === 2 ? "🔊" : ch.type === 5 ? "📢" : "#"} ${ch.name}`);
+  }
+  const loose = channels.filter(c => !c.parent_id && c.type !== 4);
+  if (loose.length) {
+    lines.push("**Canais sem categoria**");
+    for (const ch of loose) lines.push(`• ${ch.name}`);
+  }
+  if (command === "fundador-canais") {
+    return json({ type: 4, data: { flags: 64, embeds: [{
+      title: "Resumo de canais",
+      color: 0x8B5CF6,
+      description: `Categorias: ${categories.length}\nCanais: ${channels.filter(c => c.type !== 4).length}\nCanais sem categoria: ${loose.length}`
+    }] } });
+  }
+  const description = lines.join("\n");
+  const pages = [];
+  let page = "";
+  for (const line of lines) { if ((page + "\n" + line).length > 3900) { pages.push(page); page = ""; } page += (page ? "\n" : "") + line; }
+  if (page) pages.push(page);
+  return json({ type: 4, data: { flags: 64, embeds: pages.slice(0, 4).map((description, i) => ({
+    title: `Estrutura do servidor (${i + 1}/${Math.min(pages.length, 4)})`, color: 0x8B5CF6, description
+  })) } });
+}
+
 async function handleInteraction(interaction, env) {
   if (interaction.type === 1) return json({ type: 1 });
 
+
+
+  if (interaction.type === 2 && interaction.data.name === "configurar-fundador") {
+    const guildId = interaction.guild_id;
+    const actorId = interaction.member?.user?.id;
+    const guildRes = await discord(env, `/guilds/${guildId}`);
+    const guild = guildRes.ok ? await guildRes.json() : null;
+    if (guildId !== "1579525325849763842" || !guild || guild.owner_id !== actorId) {
+      return json({ type: 4, data: { content: "Somente o dono do servidor pode configurar a área Fundador.", flags: 64 } });
+    }
+    try {
+      const result = await setupFounderArea(env, guildId);
+      return json({ type: 4, data: { flags: 64, content: `Área criada/verificada! Categoria **Fundador**, canal privado <#${result.channelId}> e acesso para o cargo **${result.roleName}**. Use os comandos dentro desse canal. 💜` } });
+    } catch (error) {
+      return json({ type: 4, data: { content: error.message || "Não consegui configurar a área Fundador.", flags: 64 } });
+    }
+  }
+
+  if (interaction.type === 2 && ["fundador-ajuda", "fundador-listar", "fundador-cargos", "fundador-canais"].includes(interaction.data.name)) {
+    try { return await founderCommand(interaction, env, interaction.data.name); }
+    catch (error) { return json({ type: 4, data: { content: error.message || "Erro ao executar comando.", flags: 64 } }); }
+  }
 
   if (interaction.type === 2 && interaction.data.name === "criar-os-brabos") {
     const guildId = interaction.guild_id;
