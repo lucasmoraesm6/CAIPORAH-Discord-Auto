@@ -38,11 +38,11 @@ async function staffCheck(env, userId) {
 }
 export async function configureBunker(env) {
   const [list, rs] = await Promise.all([channels(env), roles(env)]);
-  const category = list.find(c => c.type === 4 && norm(c.name) === "osbrabos");
-  if (!category) throw new Error('Não encontrei a categoria existente "Os Brabos". Não criei outra categoria.');
+  const category = list.find(c => c.type === 4 && norm(c.name) === "brabosrp");
+  if (!category) throw new Error('Não encontrei a categoria existente "Brabos RP". Não criei outra categoria.');
   const panel = list.find(c => c.type === 0 && c.parent_id === category.id &&
     norm(c.name).startsWith("recrutamentobunker"));
-  if (!panel) throw new Error('Não encontrei o canal "Recrutamento Bunker" dentro de Os Brabos. Nenhum canal público foi criado.');
+  if (!panel) throw new Error('Não encontrei o canal "Recrutamento Bunker" dentro de Brabos RP. Nenhum canal público foi criado.');
   const admins = adminRoles(rs);
   if (!admins.length) throw new Error('Não encontrei nenhum cargo ADM/Admin/Administrador. Crie ou confirme o cargo ADM.');
   let review = list.find(c => c.type === 0 && c.parent_id === category.id && norm(c.name) === "admrecrutamentobunker");
@@ -122,7 +122,7 @@ export async function handleBunker(interaction, env) {
     const user = interaction.member?.user || interaction.user;
     if (interaction.guild_id !== GUILD || !user) return reply({ type: 4, data: { content: "Não foi possível validar sua inscrição.", flags: 64 } });
     const list = await channels(env);
-    const review = list.find(c => c.type === 0 && c.parent_id === list.find(x => x.type === 4 && norm(x.name) === "osbrabos")?.id && norm(c.name) === "admrecrutamentobunker");
+    const review = list.find(c => c.type === 0 && c.parent_id === list.find(x => x.type === 4 && norm(x.name) === "brabosrp")?.id && norm(c.name) === "admrecrutamentobunker");
     if (!review) return reply({ type: 4, data: { content: "O painel ainda não foi configurado. Avise a Staff.", flags: 64 } });
     const questions = [["Nick do personagem","b_nick"],["Idade do personagem","b_idade"],["Experiência em RP","b_exp"],["O que é RDM?","b_rdm"],["O que é VDM?","b_vdm"]];
     const r = await api(env, "/channels/" + review.id + "/messages", { method: "POST", body: JSON.stringify({
@@ -137,7 +137,7 @@ export async function handleBunker(interaction, env) {
     const msgId = interaction.data.custom_id.split(":")[2];
     if (interaction.guild_id !== GUILD || !user || !msgId) return reply({ type: 4, data: { content: "Inscrição inválida.", flags: 64 } });
     const list = await channels(env);
-    const review = list.find(c => c.type === 0 && c.parent_id === list.find(x => x.type === 4 && norm(x.name) === "osbrabos")?.id && norm(c.name) === "admrecrutamentobunker");
+    const review = list.find(c => c.type === 0 && c.parent_id === list.find(x => x.type === 4 && norm(x.name) === "brabosrp")?.id && norm(c.name) === "admrecrutamentobunker");
     if (!review) return reply({ type: 4, data: { content: "Canal de análise não encontrado.", flags: 64 } });
     if (!review) return reply({ type: 4, data: { content: "Canal privado de ADM do BUNKER não encontrado.", flags: 64 } });
     const get = await api(env, "/channels/" + review.id + "/messages/" + msgId);
@@ -161,7 +161,7 @@ export async function handleBunker(interaction, env) {
     const actor = interaction.member?.user?.id;
     if (interaction.guild_id !== GUILD || !(await staffCheck(env, actor))) return reply({ type: 4, data: { content: "Somente a Staff pode analisar inscrições.", flags: 64 } });
     const list = await channels(env);
-    const review = list.find(c => c.type === 0 && c.parent_id === list.find(x => x.type === 4 && norm(x.name) === "osbrabos")?.id && norm(c.name) === "admrecrutamentobunker");
+    const review = list.find(c => c.type === 0 && c.parent_id === list.find(x => x.type === 4 && norm(x.name) === "brabosrp")?.id && norm(c.name) === "admrecrutamentobunker");
     if (!review) return reply({ type: 4, data: { content: "Canal privado de ADM do BUNKER não encontrado.", flags: 64 } });
     if (!review) return reply({ type: 4, data: { content: "Canal privado de ADM do BUNKER não encontrado.", flags: 64 } });
     const mr = await api(env, "/channels/" + review.id + "/messages/" + msgId);
