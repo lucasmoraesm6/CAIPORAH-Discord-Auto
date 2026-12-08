@@ -10,6 +10,9 @@ if (!token || !appId || !guildId) {
 const commands = [{
   name: "solicitar",
   description: "Preencher solicitação para entrar na comunidade CAIPORAH"
+}, {
+  name: "criar-os-brabos",
+  description: "Criar a categoria Os Brabos com canais privados para membros"
 }];
 
 const response = await fetch(
