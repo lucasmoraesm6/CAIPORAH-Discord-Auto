@@ -1,0 +1,9 @@
+name = "caiporah-discord-auto"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+GUILD_ID = "COLE_O_ID_DO_SERVIDOR"
+SUPPORT_ROLE_ID = "COLE_O_ID_DO_CARGO_SUPORTE"
+MEMBER_ROLE_ID = "COLE_O_ID_DO_CARGO_MEMBRO"
+REVIEW_CHANNEL_ID = "COLE_O_ID_DO_CANAL_PRIVADO"
