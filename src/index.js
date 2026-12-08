@@ -72,11 +72,21 @@ function getField(data, id) {
   return "";
 }
 
+async function getRoleIdByName(env, guildId, roleName) {
+  const response = await discord(env, `/guilds/${guildId}/roles`);
+  if (!response.ok) throw new Error("Não foi possível consultar os cargos do servidor.");
+  const roles = await response.json();
+  const role = roles.find((item) => item.name.toLowerCase() === roleName.toLowerCase());
+  if (!role) throw new Error(`Cargo "${roleName}" não encontrado.`);
+  return role.id;
+}
+
 async function hasSupportRole(env, guildId, userId) {
+  const supportRoleId = await getRoleIdByName(env, guildId, "Staff");
   const response = await discord(env, `/guilds/${guildId}/members/${userId}`);
   if (!response.ok) return false;
   const member = await response.json();
-  return (member.roles || []).includes(env.SUPPORT_ROLE_ID);
+  return (member.roles || []).includes(supportRoleId);
 }
 
 async function handleInteraction(interaction, env) {
@@ -92,7 +102,7 @@ async function handleInteraction(interaction, env) {
     const user = interaction.member?.user || interaction.user;
     const guildId = interaction.guild_id;
 
-    if (!nickname || !user || !guildId || guildId !== env.GUILD_ID) {
+    if (!nickname || !user || !guildId || guildId !== "1579525325849763842") {
       return json({ type: 4, data: { content: "Não foi possível validar sua solicitação.", flags: 64 } });
     }
 
@@ -117,7 +127,7 @@ async function handleInteraction(interaction, env) {
       }]
     };
 
-    const sent = await discord(env, `/channels/${env.REVIEW_CHANNEL_ID}/messages`, {
+    const sent = await discord(env, `/channels/1579907343867453453/messages`, {
       method: "POST",
       body: JSON.stringify(message)
     });
@@ -145,7 +155,7 @@ async function handleInteraction(interaction, env) {
     if (action === "approve") {
       const roleResponse = await discord(
         env,
-        `/guilds/${guildId}/members/${targetUserId}/roles/${env.MEMBER_ROLE_ID}`,
+        `/guilds/${guildId}/members/${targetUserId}/roles/${await getRoleIdByName(env, guildId, "Membro")}`,
         { method: "PUT" }
       );
       if (!roleResponse.ok) {
