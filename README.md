@@ -18,7 +18,11 @@ Este projeto usa **Discord Interactions + Cloudflare Workers**. Assim, não prec
    - `MEMBER_ROLE_ID`: cargo atribuído após aprovação.
    - `REVIEW_CHANNEL_ID`: canal privado da equipe para revisar solicitações.
 4. Registre o comando de barra com `npm run register`.
-5. Copie a URL HTTPS do Worker para **Discord Developer Portal → General Information → Interactions Endpoint URL**.
+5. Configure no Discord Developer Portal → General Information → Interactions Endpoint URL.
+
+## Endpoint publicado
+
+`https://caiporah-discord-auto.caiporah.workers.dev`
 
 ## Comandos
 
