@@ -598,7 +598,7 @@ export default {
               message = "Somente o Fundador ou dono pode configurar o recrutamento do BUNKER.";
             } else {
               const ids = await configureBunker(env);
-              message = "Painel do BUNKER configurado! 💜\\n• Categoria **BUNKER • RECRUTAMENTO** criada/verificada.\\n• Painel: <#" + ids["inscricoes-bunker"] + ">.\\n• Análise privada: <#" + ids["analise-bunker"] + ">.\\n• Canais privados de aprovados, espera e reprovados prontos.";
+              message = "Painel do BUNKER configurado no canal existente! 💜\\n• Painel: <#" + ids.panelChannelId + ">.\\n• Inscrições privadas para ADM: <#" + ids.reviewChannelId + ">.\\n• Nenhuma categoria pública foi criada.";
             }
           } catch (error) {
             message = error.message || "Não consegui configurar o BUNKER.";
