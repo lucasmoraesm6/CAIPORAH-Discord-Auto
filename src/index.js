@@ -375,9 +375,10 @@ async function setupCommunity(env, guildId) {
   channels = await res.json();
   let introCount = 0;
   let panelChannel = null;
+  let hasMore = false;
+  const batchLimit = 4;
   for (const ch of channels.filter(c => c.type === 0 || c.type === 5)) {
     const guide = channelGuide(ch.name);
-    await discord(env, "/channels/" + ch.id, { method: "PATCH", body: JSON.stringify({ topic: guide.slice(0, 1024) }) });
     const recent = await discord(env, "/channels/" + ch.id + "/messages?limit=20");
     let exists = false;
     if (recent.ok) {
@@ -385,16 +386,19 @@ async function setupCommunity(env, guildId) {
       exists = messages.some(m => (m.embeds || []).some(e => e.footer && e.footer.text === "CAIPORAH • GUIA DO CANAL"));
     }
     if (!exists) {
+      await discord(env, "/channels/" + ch.id, { method: "PATCH", body: JSON.stringify({ topic: guide.slice(0, 1024) }) });
       const sent = await discord(env, "/channels/" + ch.id + "/messages", { method: "POST", body: JSON.stringify({
         embeds: [{ title: "📌 Como usar este canal", description: guide, color: 0x8B5CF6, footer: { text: "CAIPORAH • GUIA DO CANAL" } }]
       }) });
       if (sent.ok) introCount++;
+      if (introCount >= batchLimit) { hasMore = true; break; }
     }
     if (normalizeName(ch.name) === "solicitarcertificacao" && ch.parent_id) {
       const parent = channels.find(c => c.id === ch.parent_id);
       if (parent && normalizeName(parent.name) === "acessobrabosrp") panelChannel = ch;
     }
   }
+  if (!panelChannel) panelChannel = channels.find(ch => normalizeName(ch.name) === "solicitarcertificacao" && ch.parent_id && channels.some(p => p.id === ch.parent_id && normalizeName(p.name) === "acessobrabosrp")) || null;
   if (!panelChannel) throw new Error("Não encontrei #solicitar-certificação dentro de ACESSO BRABOS RP.");
   const recent = await discord(env, "/channels/" + panelChannel.id + "/messages?limit=30");
   let hasPanel = false;
@@ -409,7 +413,7 @@ async function setupCommunity(env, guildId) {
     }) });
     if (!sent.ok) throw new Error("Não consegui publicar o botão de certificação.");
   }
-  return { introCount, panelChannelId: panelChannel.id };
+  return { introCount, panelChannelId: panelChannel.id, hasMore };
 }
 
 async function handleInteraction(interaction, env) {
@@ -593,7 +597,7 @@ export default {
               message = "Somente o dono do servidor pode organizar os canais e publicar o painel.";
             } else {
               const result = await setupCommunity(env, guildId);
-              message = "Organização concluída! 💜\\n• " + result.introCount + " introduções publicadas.\\n• Tópicos dos canais atualizados.\\n• Painel de certificação publicado em <#" + result.panelChannelId + ">.\\n• Duplicações renomeadas e canais soltos organizados, sem apagar conteúdo.";
+              message = (result.hasMore ? "Lote concluído! 💜\\n• " : "Organização concluída! 💜\\n• ") + result.introCount + " introduções publicadas nesta etapa.\\n• Painel de certificação verificado em <#" + result.panelChannelId + ">.\\n• Nenhum conteúdo foi apagado." + (result.hasMore ? "\\nExecute /configurar-comunidade novamente para continuar com os próximos canais." : "\\nTodos os canais foram processados.");
             }
           } catch (error) {
             message = error.message || "Não consegui concluir a organização.";
