@@ -177,7 +177,7 @@ export async function handleBunker(interaction, env) {
       const posted = await api(env, "/channels/" + waitChannel.id + "/messages", { method: "POST", body: JSON.stringify({
         embeds: [{
           title: "⏳ BUNKER • LISTA DE ESPERA",
-          description: "**Personagem:** " + applicantNick.slice(0, 200) + "\\n**Candidato:** <@" + applicant + ">\\n**ID:** " + applicant + "\\n**Inscrição:** [Ver análise](https://discord.com/channels/" + GUILD + "/" + review.id + "/" + msgId + ")",
+          description: "**Personagem:** " + applicantNick.slice(0, 200) + "\n**Candidato:** <@" + applicant + ">\\n**ID:** " + applicant + "\n**Inscrição:** [Ver análise](https://discord.com/channels/" + GUILD + "/" + review.id + "/" + msgId + ")",
           color: 0xEAB308,
           footer: { text: "Adicionado por " + (interaction.member?.user?.username || "Staff") },
           timestamp: new Date().toISOString()
