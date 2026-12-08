@@ -1,0 +1,19 @@
+name: Registrar comandos do Discord
+
+on:
+  workflow_dispatch:
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Registrar /solicitar
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          DISCORD_APP_ID: "1522474925666074624"
+          GUILD_ID: "1579525325849763842"
+        run: node scripts/register-commands.mjs
