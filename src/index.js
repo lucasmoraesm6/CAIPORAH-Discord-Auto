@@ -562,7 +562,7 @@ async function handleInteraction(interaction, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method !== "POST") {
       return new Response("CAIPORAH BOT online", { status: 200 });
     }
@@ -579,7 +579,34 @@ export default {
     if (!valid) return new Response("Invalid request signature", { status: 401 });
 
     try {
-      return await handleInteraction(JSON.parse(body), env);
+      const interaction = JSON.parse(body);
+      if (interaction.type === 2 && interaction.data?.name === "configurar-comunidade") {
+        const accepted = json({ type: 5, data: { flags: 64 } });
+        ctx.waitUntil((async () => {
+          let message;
+          try {
+            const guildId = interaction.guild_id;
+            const actorId = interaction.member?.user?.id;
+            const guildRes = await discord(env, "/guilds/" + guildId);
+            const guild = guildRes.ok ? await guildRes.json() : null;
+            if (guildId !== "1579525325849763842" || !guild || guild.owner_id !== actorId) {
+              message = "Somente o dono do servidor pode organizar os canais e publicar o painel.";
+            } else {
+              const result = await setupCommunity(env, guildId);
+              message = "Organização concluída! 💜\\n• " + result.introCount + " introduções publicadas.\\n• Tópicos dos canais atualizados.\\n• Painel de certificação publicado em <#" + result.panelChannelId + ">.\\n• Duplicações renomeadas e canais soltos organizados, sem apagar conteúdo.";
+            }
+          } catch (error) {
+            message = error.message || "Não consegui concluir a organização.";
+          }
+          await fetch("https://discord.com/api/v10/webhooks/" + interaction.application_id + "/" + interaction.token + "/messages/@original", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: message })
+          });
+        })());
+        return accepted;
+      }
+      return await handleInteraction(interaction, env);
     } catch {
       return json({ type: 4, data: { content: "Ocorreu um erro interno. Avise a administração.", flags: 64 } });
     }
