@@ -1,0 +1,206 @@
+const GUILD = "1579525325849763842";
+const API = "https://discord.com/api/v10";
+
+const reply = (data) => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
+async function api(env, path, options = {}) {
+  return fetch(API + path, { ...options, headers: {
+    Authorization: "Bot " + env.DISCORD_TOKEN,
+    "Content-Type": "application/json",
+    ...(options.headers || {})
+  }});
+}
+const norm = s => (s || "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9]/g, "");
+async function roles(env) {
+  const r = await api(env, "/guilds/" + GUILD + "/roles");
+  if (!r.ok) throw new Error("Não consegui consultar os cargos.");
+  return r.json();
+}
+async function channels(env) {
+  const r = await api(env, "/guilds/" + GUILD + "/channels");
+  if (!r.ok) throw new Error("Não consegui consultar os canais.");
+  return r.json();
+}
+async function staffCheck(env, userId) {
+  const g = await api(env, "/guilds/" + GUILD);
+  if (!g.ok) return false;
+  const guild = await g.json();
+  if (guild.owner_id === userId) return true;
+  const rs = await roles(env);
+  const staff = rs.find(r => norm(r.name) === "staff");
+  if (!staff) return false;
+  const m = await api(env, "/guilds/" + GUILD + "/members/" + userId);
+  if (!m.ok) return false;
+  return ((await m.json()).roles || []).includes(staff.id);
+}
+async function founderCheck(env, userId) {
+  const g = await api(env, "/guilds/" + GUILD);
+  if (!g.ok) return false;
+  const guild = await g.json();
+  if (guild.owner_id === userId) return true;
+  const [rs, mr] = await Promise.all([roles(env), api(env, "/guilds/" + GUILD + "/members/" + userId)]);
+  if (!mr.ok) return false;
+  const member = await mr.json();
+  const founder = rs.find(r => ["fundador", "founder"].includes(norm(r.name)));
+  return !!founder && (member.roles || []).includes(founder.id);
+}
+async function makeChannel(parent, name, overwrites, topic = "") {
+  const r = await api(globalEnv, "/guilds/" + GUILD + "/channels", {
+    method: "POST", body: JSON.stringify({ name, type: 0, parent_id: parent, topic, permission_overwrites: overwrites })
+  });
+  if (!r.ok) throw new Error("Não consegui criar #" + name + ". Verifique Gerenciar Canais.");
+  return r.json();
+}
+let globalEnv;
+export async function configureBunker(env) {
+  globalEnv = env;
+  const [list, rs] = await Promise.all([channels(env), roles(env)]);
+  const staff = rs.find(r => norm(r.name) === "staff");
+  if (!staff) throw new Error('O cargo "Staff" não foi encontrado.');
+  const everyone = GUILD;
+  let category = list.find(c => c.type === 4 && norm(c.name) === norm("BUNKER • RECRUTAMENTO"));
+  if (!category) {
+    const r = await api(env, "/guilds/" + GUILD + "/channels", {
+      method: "POST",
+      body: JSON.stringify({ name: "BUNKER • RECRUTAMENTO", type: 4, permission_overwrites: [
+        { id: everyone, type: 0, allow: "1024" }, { id: staff.id, type: 0, allow: "1024" }
+      ]})
+    });
+    if (!r.ok) throw new Error("Falha ao criar a categoria. Confira Gerenciar Canais.");
+    category = await r.json();
+  }
+  const specs = [
+    ["inscricoes-bunker", true, "Painel público para inscrições do BUNKER."],
+    ["analise-bunker", false, "Inscrições completas aguardando avaliação da Staff."],
+    ["aprovados-bunker", false, "Registro privado dos candidatos aprovados."],
+    ["lista-espera-bunker", false, "Candidatos aguardando vaga no BUNKER."],
+    ["reprovados-bunker", false, "Registro privado das inscrições reprovadas."]
+  ];
+  const ids = {};
+  for (const [name, isPublic, topic] of specs) {
+    let ch = list.find(c => c.type === 0 && c.parent_id === category.id && c.name === name);
+    if (!ch) {
+      const overwrites = isPublic
+        ? [{ id: everyone, type: 0, allow: "1024", deny: "2048" }, { id: staff.id, type: 0, allow: "3072" }]
+        : [{ id: everyone, type: 0, deny: "1024" }, { id: staff.id, type: 0, allow: "3072" }];
+      const r = await api(env, "/guilds/" + GUILD + "/channels", {
+        method: "POST", body: JSON.stringify({ name, type: 0, parent_id: category.id, topic, permission_overwrites: overwrites })
+      });
+      if (!r.ok) throw new Error("Falha ao criar #" + name + ". Confira Gerenciar Canais.");
+      ch = await r.json();
+      list.push(ch);
+    }
+    ids[name] = ch.id;
+  }
+  const recent = await api(env, "/channels/" + ids["inscricoes-bunker"] + "/messages?limit=30");
+  let exists = false;
+  if (recent.ok) exists = (await recent.json()).some(m => (m.components || []).some(row => (row.components || []).some(c => c.custom_id === "bunker:apply")));
+  if (!exists) {
+    const r = await api(env, "/channels/" + ids["inscricoes-bunker"] + "/messages", {
+      method: "POST", body: JSON.stringify({
+        embeds: [{ title: "🛡️ BUNKER CAIPORAH • RECRUTAMENTO", description: "Quer fazer parte do BUNKER? Clique abaixo e responda às **10 perguntas** sobre interpretação, regras e postura no RP.\n\nA inscrição será enviada em privado para análise da Staff. A equipe poderá **aprovar**, colocar na **lista de espera** ou **reprovar**. Responda com sinceridade.", color: 0x8B5CF6, footer: { text: "CAIPORAH • Recrutamento oficial" } }],
+        components: [{ type: 1, components: [{ type: 2, style: 1, label: "Fazer inscrição no BUNKER", custom_id: "bunker:apply", emoji: { name: "📋" } }] }]
+      })
+    });
+    if (!r.ok) throw new Error("Não consegui publicar o painel do BUNKER.");
+  }
+  return ids;
+}
+function field(data, id) {
+  for (const row of data.components || []) {
+    const c = row.component || row;
+    if (c.custom_id === id) return (c.value || "").trim();
+  }
+  return "";
+}
+function modal(second = false, messageId = "") {
+  const q = second ? [
+    ["b_meta", "O que é metagaming?", "Explique e dê um exemplo."],
+    ["b_power", "O que é powergaming?", "Explique e dê um exemplo."],
+    ["b_cenario", "Abordagem e assalto", "Se renderem seu personagem, como você deve agir?"],
+    ["b_prisao", "Seu personagem foi preso", "Como você continuaria a interpretação?"],
+    ["b_motivo", "Por que devemos aprovar você?", "O que você pode agregar ao BUNKER?"]
+  ] : [
+    ["b_nick", "Nick do personagem", "Nome usado no RP."],
+    ["b_idade", "Idade do personagem", "Idade do personagem no RP."],
+    ["b_exp", "Experiência em RP", "Conte sua experiência em servidores RP."],
+    ["b_rdm", "O que é RDM?", "Explique com suas palavras e dê um exemplo."],
+    ["b_vdm", "O que é VDM?", "Explique com suas palavras e dê um exemplo."]
+  ];
+  return { type: 9, data: {
+    custom_id: second ? "bunker:second:" + messageId : "bunker:first",
+    title: second ? "BUNKER • Perguntas 6 a 10" : "BUNKER • Perguntas 1 a 5",
+    components: q.map(([id,label,placeholder], i) => ({
+      type: 18, label, component: { type: 4, custom_id: id, style: (second ? i === 0 : i < 2) ? 1 : 2, min_length: 2, max_length: 1000, required: true, placeholder }
+    }))
+  }};
+}
+export async function handleBunker(interaction, env) {
+  if (interaction.type === 3 && interaction.data.custom_id === "bunker:apply") return reply(modal(false));
+  if (interaction.type === 3 && interaction.data.custom_id?.startsWith("bunker:continue:")) {
+    const [, , owner, msg] = interaction.data.custom_id.split(":");
+    if (interaction.member?.user?.id !== owner) return reply({ type: 4, data: { content: "Esta inscrição pertence a outro candidato.", flags: 64 } });
+    return reply(modal(true, msg));
+  }
+  if (interaction.type === 5 && interaction.data.custom_id === "bunker:first") {
+    const user = interaction.member?.user || interaction.user;
+    if (interaction.guild_id !== GUILD || !user) return reply({ type: 4, data: { content: "Não foi possível validar sua inscrição.", flags: 64 } });
+    const list = await channels(env);
+    const review = list.find(c => c.type === 0 && c.name === "analise-bunker");
+    if (!review) return reply({ type: 4, data: { content: "O painel ainda não foi configurado. Avise a Staff.", flags: 64 } });
+    const questions = [["Nick do personagem","b_nick"],["Idade do personagem","b_idade"],["Experiência em RP","b_exp"],["O que é RDM?","b_rdm"],["O que é VDM?","b_vdm"]];
+    const r = await api(env, "/channels/" + review.id + "/messages", { method: "POST", body: JSON.stringify({
+      embeds: [{ title: "📝 Inscrição BUNKER • Em andamento", description: "Candidato: <@" + user.id + ">\nID: " + user.id + "\n**Parte 1 de 2 recebida.**", color: 0x8B5CF6, fields: questions.map(([n,id]) => ({ name:n, value:field(interaction.data,id).slice(0,1024) })), footer: { text: "BUNKER • RECRUTAMENTO" }, timestamp: new Date().toISOString() }]
+    })});
+    if (!r.ok) return reply({ type: 4, data: { content: "Não consegui registrar sua inscrição. Avise a equipe.", flags: 64 } });
+    const saved = await r.json();
+    return reply({ type: 4, data: { flags: 64, content: "Primeira parte salva! Toque abaixo para responder às últimas 5 perguntas. 💜", components: [{ type: 1, components: [{ type: 2, style: 1, label: "Continuar (perguntas 6 a 10)", custom_id: "bunker:continue:" + user.id + ":" + saved.id }] }] } });
+  }
+  if (interaction.type === 5 && interaction.data.custom_id?.startsWith("bunker:second:")) {
+    const user = interaction.member?.user || interaction.user;
+    const msgId = interaction.data.custom_id.split(":")[2];
+    if (interaction.guild_id !== GUILD || !user || !msgId) return reply({ type: 4, data: { content: "Inscrição inválida.", flags: 64 } });
+    const list = await channels(env);
+    const review = list.find(c => c.type === 0 && c.name === "analise-bunker");
+    if (!review) return reply({ type: 4, data: { content: "Canal de análise não encontrado.", flags: 64 } });
+    const get = await api(env, "/channels/" + review.id + "/messages/" + msgId);
+    if (!get.ok) return reply({ type: 4, data: { content: "Não encontrei a primeira parte. Recomece pelo painel.", flags: 64 } });
+    const original = await get.json();
+    if (!original.embeds?.[0]?.description?.includes(user.id)) return reply({ type: 4, data: { content: "Esta inscrição pertence a outra conta.", flags: 64 } });
+    const questions = [["O que é metagaming?","b_meta"],["O que é powergaming?","b_power"],["Abordagem e assalto","b_cenario"],["Seu personagem foi preso","b_prisao"],["Por que devemos aprovar você?","b_motivo"]];
+    const embeds = [...original.embeds];
+    embeds[0].description = "Candidato: <@" + user.id + ">\nID: " + user.id + "\n**Formulário completo — 10 perguntas respondidas.**";
+    embeds.push({ title: "Respostas • Parte 2/2", color: 0x8B5CF6, fields: questions.map(([n,id]) => ({ name:n, value:field(interaction.data,id).slice(0,1024) })), footer: { text: "BUNKER • RECRUTAMENTO" } });
+    const r = await api(env, "/channels/" + review.id + "/messages/" + msgId, { method: "PATCH", body: JSON.stringify({ embeds, components: [{ type: 1, components: [
+      { type: 2, style: 3, label: "Aprovar", custom_id: "bunker:approve:" + user.id + ":" + msgId },
+      { type: 2, style: 2, label: "Lista de espera", custom_id: "bunker:wait:" + user.id + ":" + msgId },
+      { type: 2, style: 4, label: "Reprovar", custom_id: "bunker:reject:" + user.id + ":" + msgId }
+    ] }] })});
+    if (!r.ok) return reply({ type: 4, data: { content: "Recebi as respostas, mas não consegui concluir o registro. Avise a Staff.", flags: 64 } });
+    return reply({ type: 4, data: { content: "Inscrição enviada! A Staff vai avaliar suas 10 respostas. Boa sorte! 🛡️", flags: 64 } });
+  }
+  if (interaction.type === 3 && interaction.data.custom_id?.startsWith("bunker:approve:") || interaction.type === 3 && interaction.data.custom_id?.startsWith("bunker:wait:") || interaction.type === 3 && interaction.data.custom_id?.startsWith("bunker:reject:")) {
+    const [, action, applicant, msgId] = interaction.data.custom_id.split(":");
+    const actor = interaction.member?.user?.id;
+    if (interaction.guild_id !== GUILD || !(await staffCheck(env, actor))) return reply({ type: 4, data: { content: "Somente a Staff pode analisar inscrições.", flags: 64 } });
+    const list = await channels(env);
+    const review = list.find(c => c.type === 0 && c.name === "analise-bunker");
+    const name = action === "approve" ? "aprovados-bunker" : action === "wait" ? "lista-espera-bunker" : "reprovados-bunker";
+    const destination = list.find(c => c.type === 0 && c.name === name);
+    if (!review || !destination) return reply({ type: 4, data: { content: "Os canais do BUNKER não estão configurados.", flags: 64 } });
+    const mr = await api(env, "/channels/" + review.id + "/messages/" + msgId);
+    if (!mr.ok) return reply({ type: 4, data: { content: "Inscrição não encontrada.", flags: 64 } });
+    const app = await mr.json();
+    if (!(app.components || []).length) return reply({ type: 4, data: { content: "Esta inscrição já foi analisada.", flags: 64 } });
+    const status = action === "approve" ? "APROVADO" : action === "wait" ? "LISTA DE ESPERA" : "REPROVADO";
+    const color = action === "approve" ? 0x22C55E : action === "wait" ? 0xEAB308 : 0xEF4444;
+    const embeds = app.embeds.map(e => ({ ...e }));
+    embeds[0].title = "🛡️ BUNKER • " + status;
+    embeds[0].fields = [...(embeds[0].fields || []), { name: "Decisão da Staff", value: status + " por <@" + actor + ">" }];
+    const patch = await api(env, "/channels/" + review.id + "/messages/" + msgId, { method: "PATCH", body: JSON.stringify({ embeds, components: [] }) });
+    if (!patch.ok) return reply({ type: 4, data: { content: "Não consegui atualizar a inscrição.", flags: 64 } });
+    const copy = await api(env, "/channels/" + destination.id + "/messages", { method: "POST", body: JSON.stringify({ embeds: embeds.map(e => ({ ...e, color })) }) });
+    if (!copy.ok) return reply({ type: 4, data: { content: "Decisão registrada, mas não consegui copiar para a lista de destino.", flags: 64 } });
+    return reply({ type: 4, data: { content: "Inscrição marcada como **" + status + "** e enviada para <#" + destination.id + ">. 💜", flags: 64 } });
+  }
+  return null;
+}
