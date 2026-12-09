@@ -635,7 +635,15 @@ async function publishCaiporahYouTubeUploads(env) {
 
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(publishCaiporahYouTubeUploads(env).catch(error => console.error("CAIPORAH YouTube:", error.message)));
+    console.log("CAIPORAH YouTube: execução agendada iniciada", new Date().toISOString());
+    ctx.waitUntil((async () => {
+      try {
+        const result = await publishCaiporahYouTubeUploads(env);
+        console.log("CAIPORAH YouTube: execução concluída", JSON.stringify(result));
+      } catch (error) {
+        console.error("CAIPORAH YouTube: falha na execução", error?.stack || error?.message || String(error));
+      }
+    })());
   },
   async fetch(request, env, ctx) {
     if (request.method !== "POST") {
