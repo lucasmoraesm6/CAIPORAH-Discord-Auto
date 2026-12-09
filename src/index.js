@@ -568,6 +568,71 @@ async function handleInteraction(interaction, env) {
   return json({ type: 4, data: { content: "Comando não reconhecido.", flags: 64 } });
 }
 
+
+async function publishCaiporahYouTubeUploads(env) {
+  const channelId = "1579905150850703462";
+  const guildId = "1579525325849763842";
+  if (!env.DISCORD_TOKEN) throw new Error("DISCORD_TOKEN ausente.");
+
+  const channelPage = await fetch("https://www.youtube.com/@caiporah");
+  if (!channelPage.ok) throw new Error("Não consegui consultar o canal do YouTube.");
+  const html = await channelPage.text();
+  const channelMatch = html.match(/"(?:externalId|channelId)"\s*:\s*"(UC[A-Za-z0-9_-]{20,})"/);
+  if (!channelMatch) throw new Error("Não consegui identificar o ID do canal @caiporah.");
+  const youtubeChannelId = channelMatch[1];
+
+  const feedResponse = await fetch("https://www.youtube.com/feeds/videos.xml?channel_id=" + youtubeChannelId, {
+    headers: { "User-Agent": "CAIPORAH-Discord-Auto/1.0" }
+  });
+  if (!feedResponse.ok) throw new Error("Feed do YouTube indisponível: HTTP " + feedResponse.status);
+  const xml = await feedResponse.text();
+  const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(match => {
+    const entry = match[1];
+    const get = (tag) => {
+      const found = entry.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)<\\/" + tag + ">"));
+      return found ? found[1].replace(/^<!\[CDATA\[|\]\]>$/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim() : "";
+    };
+    const videoId = get("yt:videoId");
+    const title = get("title");
+    return videoId && title ? { videoId, title, url: "https://www.youtube.com/watch?v=" + videoId } : null;
+  }).filter(Boolean);
+
+  if (!entries.length) return { posted: 0, found: 0 };
+  const historyResponse = await discord(env, "/channels/" + channelId + "/messages?limit=100");
+  if (!historyResponse.ok) throw new Error("Não consegui consultar o histórico do canal do Discord: HTTP " + historyResponse.status);
+  const history = await historyResponse.json();
+  const known = new Set(history.flatMap(message => {
+    const text = [message.content, ...(message.embeds || []).map(embed => embed.url || "")].join(" ");
+    return [...text.matchAll(/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/g)].map(match => match[1]);
+  }));
+
+  let posted = 0;
+  for (const video of entries.reverse()) {
+    if (known.has(video.videoId)) continue;
+    const response = await discord(env, "/channels/" + channelId + "/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        content: "💜 **NOVO VÍDEO NO CAIPORAH!**\nJá saiu vídeo novo no canal! Assista, deixe o like e fortaleça a comunidade. 🔥\n" + video.url,
+        embeds: [{
+          title: video.title.slice(0, 256),
+          url: video.url,
+          color: 0x8B5CF6,
+          image: { url: "https://i.ytimg.com/vi/" + video.videoId + "/hqdefault.jpg" },
+          footer: { text: "CAIPORAH • YouTube" }
+        }],
+        allowed_mentions: { parse: [] }
+      })
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error("Discord recusou a publicação (" + response.status + "): " + detail.slice(0, 300));
+    }
+    known.add(video.videoId);
+    posted++;
+  }
+  return { posted, found: entries.length, channel: youtubeChannelId, guild: guildId };
+}
+
 export default {
   async fetch(request, env, ctx) {
     if (request.method !== "POST") {
