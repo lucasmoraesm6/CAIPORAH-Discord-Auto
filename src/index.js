@@ -576,38 +576,55 @@ async function publishCaiporahYouTubeUploads(env) {
 
   const channelPage = await fetch("https://www.youtube.com/@caiporah");
   if (!channelPage.ok) throw new Error("Não consegui consultar o canal do YouTube.");
-  const html = await channelPage.text();
-  const channelMatch = html.match(/"(?:externalId|channelId)"\s*:\s*"(UC[A-Za-z0-9_-]{20,})"/);
+  const channelHtml = await channelPage.text();
+  const channelMatch = channelHtml.match(/"(?:externalId|channelId)"\s*:\s*"(UC[A-Za-z0-9_-]{20,})"/);
   if (!channelMatch) throw new Error("Não consegui identificar o ID do canal @caiporah.");
   const youtubeChannelId = channelMatch[1];
+
+  const videos = new Map();
+  const videosPage = await fetch("https://www.youtube.com/@caiporah/videos", {
+    headers: { "User-Agent": "Mozilla/5.0 CAIPORAH-Discord-Auto/1.0" }
+  });
+  if (videosPage.ok) {
+    const html = await videosPage.text();
+    const renderer = /"videoRenderer":\{"videoId":"([A-Za-z0-9_-]{11})"[\s\S]{0,2500}?"title":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/g;
+    for (const match of html.matchAll(renderer)) {
+      let title = match[2];
+      try { title = JSON.parse('"' + title + '"'); } catch {}
+      if (title) videos.set(match[1], { videoId: match[1], title, url: "https://www.youtube.com/watch?v=" + match[1] });
+      if (videos.size >= 30) break;
+    }
+  }
 
   const feedResponse = await fetch("https://www.youtube.com/feeds/videos.xml?channel_id=" + youtubeChannelId, {
     headers: { "User-Agent": "CAIPORAH-Discord-Auto/1.0" }
   });
-  if (!feedResponse.ok) throw new Error("Feed do YouTube indisponível: HTTP " + feedResponse.status);
-  const xml = await feedResponse.text();
-  const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map(match => {
-    const entry = match[1];
-    const get = (tag) => {
-      const found = entry.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)<\\/" + tag + ">"));
-      return found ? found[1].replace(/^<!\[CDATA\[|\]\]>$/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim() : "";
-    };
-    const videoId = get("yt:videoId");
-    const title = get("title");
-    return videoId && title ? { videoId, title, url: "https://www.youtube.com/watch?v=" + videoId } : null;
-  }).filter(Boolean);
+  if (feedResponse.ok) {
+    const xml = await feedResponse.text();
+    for (const match of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+      const entry = match[1];
+      const get = tag => {
+        const found = entry.match(new RegExp("<" + tag + "(?:\\s[^>]*)?>([\\s\\S]*?)<\\/" + tag + ">"));
+        return found ? found[1].replace(/^<!\[CDATA\[|\]\]>$/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim() : "";
+      };
+      const videoId = get("yt:videoId");
+      const title = get("title");
+      if (videoId && title) videos.set(videoId, { videoId, title, url: "https://www.youtube.com/watch?v=" + videoId });
+    }
+  }
 
-  if (!entries.length) return { posted: 0, found: 0 };
+  const entries = [...videos.values()].slice(0, 15).reverse();
+  if (!entries.length) throw new Error("Não consegui localizar vídeos públicos no canal do YouTube.");
   const historyResponse = await discord(env, "/channels/" + channelId + "/messages?limit=100");
   if (!historyResponse.ok) throw new Error("Não consegui consultar o histórico do canal do Discord: HTTP " + historyResponse.status);
   const history = await historyResponse.json();
   const known = new Set(history.flatMap(message => {
-    const text = [message.content, ...(message.embeds || []).map(embed => embed.url || "")].join(" ");
-    return [...text.matchAll(/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/g)].map(match => match[1]);
+    const messageText = [message.content, ...(message.embeds || []).map(embed => embed.url || "")].join(" ");
+    return [...messageText.matchAll(/(?:youtube\.com\/(?:watch\?v=|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/g)].map(match => match[1]);
   }));
 
   let posted = 0;
-  for (const video of entries.reverse()) {
+  for (const video of entries) {
     if (known.has(video.videoId)) continue;
     const response = await discord(env, "/channels/" + channelId + "/messages", {
       method: "POST",
