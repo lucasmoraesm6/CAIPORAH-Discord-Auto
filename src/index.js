@@ -417,6 +417,32 @@ async function setupCommunity(env, guildId) {
   return { introCount, panelChannelId: panelChannel.id, hasMore };
 }
 
+async function findCertificationReviewChannel(env, guildId) {
+  // Prefer an explicitly configured channel, then resolve the existing team log channel.
+  if (env.REVIEW_CHANNEL_ID) {
+    const configured = await discord(env, `/channels/${env.REVIEW_CHANNEL_ID}`);
+    if (configured.ok) {
+      const channel = await configured.json();
+      if (channel.guild_id === guildId && channel.type === 0) return channel.id;
+    }
+  }
+
+  const response = await discord(env, `/guilds/${guildId}/channels`);
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Não consegui consultar os canais da equipe (HTTP ${response.status}). ${detail.slice(0, 250)}`);
+  }
+  const channels = await response.json();
+  const teamCategory = channels.find(c => c.type === 4 && normalizeName(c.name) === "equipe");
+  const review = channels.find(c =>
+    c.type === 0 &&
+    normalizeName(c.name) === "registroseelogs" &&
+    (!teamCategory || c.parent_id === teamCategory.id)
+  );
+  if (!review) throw new Error('Não encontrei o canal privado #registros-e-logs dentro de EQUIPE. Configure REVIEW_CHANNEL_ID no Worker ou confira o canal.');
+  return review.id;
+}
+
 async function handleInteraction(interaction, env) {
   const bunkerResponse = await handleBunker(interaction, env);
   if (bunkerResponse) return bunkerResponse;
@@ -515,13 +541,25 @@ async function handleInteraction(interaction, env) {
       }]
     };
 
-    const sent = await discord(env, `/channels/1579907343867453453/messages`, {
+    let reviewChannelId;
+    try {
+      reviewChannelId = await findCertificationReviewChannel(env, guildId);
+    } catch (error) {
+      return json({ type: 4, data: { content: error.message || "Não consegui localizar o canal da equipe.", flags: 64 } });
+    }
+
+    const sent = await discord(env, `/channels/${reviewChannelId}/messages`, {
       method: "POST",
       body: JSON.stringify(message)
     });
 
     if (!sent.ok) {
-      return json({ type: 4, data: { content: "Não consegui enviar sua solicitação. Avise a equipe.", flags: 64 } });
+      const detail = await sent.text();
+      console.error("Falha ao enviar solicitação de certificação", sent.status, detail);
+      return json({ type: 4, data: {
+        content: `Não consegui avisar a equipe (HTTP ${sent.status}). Confira se o bot tem acesso e permissão para enviar mensagens em <#${reviewChannelId}>.`,
+        flags: 64
+      } });
     }
 
     return json({ type: 4, data: { content: "Solicitação enviada! Aguarde a análise da equipe. 💜", flags: 64 } });
