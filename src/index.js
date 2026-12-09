@@ -634,6 +634,9 @@ async function publishCaiporahYouTubeUploads(env) {
 }
 
 export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(publishCaiporahYouTubeUploads(env).catch(error => console.error("CAIPORAH YouTube:", error.message)));
+  },
   async fetch(request, env, ctx) {
     if (request.method !== "POST") {
       return new Response("CAIPORAH BOT online", { status: 200 });
