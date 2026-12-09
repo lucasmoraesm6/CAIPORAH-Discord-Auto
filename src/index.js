@@ -612,7 +612,7 @@ async function publishCaiporahYouTubeUploads(env) {
     const response = await discord(env, "/channels/" + channelId + "/messages", {
       method: "POST",
       body: JSON.stringify({
-        content: "💜 **NOVO VÍDEO NO CAIPORAH!**\nJá saiu vídeo novo no canal! Assista, deixe o like e fortaleça a comunidade. 🔥\n" + video.url,
+        content: "@everyone 💜 **NOVO VÍDEO NO CAIPORAH!**\nJá saiu vídeo novo no canal! Assista, deixe o like e fortaleça a comunidade. 🔥\n" + video.url,
         embeds: [{
           title: video.title.slice(0, 256),
           url: video.url,
@@ -620,7 +620,7 @@ async function publishCaiporahYouTubeUploads(env) {
           image: { url: "https://i.ytimg.com/vi/" + video.videoId + "/hqdefault.jpg" },
           footer: { text: "CAIPORAH • YouTube" }
         }],
-        allowed_mentions: { parse: [] }
+        allowed_mentions: { parse: ["everyone"] }
       })
     });
     if (!response.ok) {
