@@ -346,6 +346,24 @@ async function setupCommunity(env, guildId) {
   let res = await discord(env, "/guilds/" + guildId + "/channels");
   if (!res.ok) throw new Error("Não consegui consultar os canais do servidor.");
   let channels = await res.json();
+
+  // Configura o canal de sistema do Discord para publicar avisos automáticos de entrada.
+  const welcomeChannelId = "1579905122777960568";
+  const welcomeChannel = channels.find(c => c.id === welcomeChannelId && c.type === 0);
+  if (!welcomeChannel) throw new Error("O canal de boas-vindas configurado não foi encontrado neste servidor ou não é um canal de texto.");
+  const guildSettingsResponse = await discord(env, "/guilds/" + guildId);
+  if (!guildSettingsResponse.ok) throw new Error("Não consegui consultar as configurações do servidor para ativar as boas-vindas.");
+  const guildSettings = await guildSettingsResponse.json();
+  const systemFlags = (Number(guildSettings.system_channel_flags) || 0) & ~1;
+  const welcomeConfigResponse = await discord(env, "/guilds/" + guildId, {
+    method: "PATCH",
+    body: JSON.stringify({ system_channel_id: welcomeChannelId, system_channel_flags: systemFlags })
+  });
+  if (!welcomeConfigResponse.ok) {
+    const detail = await welcomeConfigResponse.text();
+    throw new Error("Não consegui ativar as boas-vindas automáticas. O bot precisa da permissão Gerenciar servidor (Manage Guild). " + detail.slice(0, 180));
+  }
+
   let categories = channels.filter(c => c.type === 4).sort((a,b) => a.position-b.position);
   const cat = name => categories.find(c => normalizeName(c.name) === normalizeName(name));
 
@@ -414,7 +432,7 @@ async function setupCommunity(env, guildId) {
     }) });
     if (!sent.ok) throw new Error("Não consegui publicar o botão de certificação.");
   }
-  return { introCount, panelChannelId: panelChannel.id, hasMore };
+  return { introCount, panelChannelId: panelChannel.id, hasMore, welcomeChannelId };
 }
 
 async function findCertificationReviewChannel(env, guildId) {
@@ -450,7 +468,7 @@ async function handleInteraction(interaction, env) {
     }
     try {
       const result = await setupCommunity(env, guildId);
-      return json({ type: 4, data: { content: "Organização concluída! 💜\\n• " + result.introCount + " introduções publicadas.\\n• Tópicos dos canais atualizados.\\n• Painel de certificação publicado em <#" + result.panelChannelId + ">.\\n• Duplicações renomeadas e canais soltos organizados, sem apagar conteúdo.", flags: 64 } });
+      return json({ type: 4, data: { content: "Organização concluída! 💜\\n• " + result.introCount + " introduções publicadas.\\n• Boas-vindas automáticas ativadas em <#" + result.welcomeChannelId + ">.\\n• Tópicos dos canais atualizados.\\n• Painel de certificação publicado em <#" + result.panelChannelId + ">.\\n• Duplicações renomeadas e canais soltos organizados, sem apagar conteúdo.", flags: 64 } });
     } catch (error) {
       return json({ type: 4, data: { content: error.message || "Não consegui concluir a organização.", flags: 64 } });
     }
@@ -744,7 +762,7 @@ export default {
               message = "Somente o dono do servidor pode organizar os canais e publicar o painel.";
             } else {
               const result = await setupCommunity(env, guildId);
-              message = (result.hasMore ? "Lote concluído! 💜\\n• " : "Organização concluída! 💜\\n• ") + result.introCount + " introduções publicadas nesta etapa.\\n• Painel de certificação verificado em <#" + result.panelChannelId + ">.\\n• Nenhum conteúdo foi apagado." + (result.hasMore ? "\\nExecute /configurar-comunidade novamente para continuar com os próximos canais." : "\\nTodos os canais foram processados.");
+              message = (result.hasMore ? "Lote concluído! 💜\\n• " : "Organização concluída! 💜\\n• ") + result.introCount + " introduções publicadas nesta etapa.\\n• Boas-vindas automáticas ativadas em <#" + result.welcomeChannelId + ">.\\n• Painel de certificação verificado em <#" + result.panelChannelId + ">.\\n• Nenhum conteúdo foi apagado." + (result.hasMore ? "\\nExecute /configurar-comunidade novamente para continuar com os próximos canais." : "\\nTodos os canais foram processados.");
             }
           } catch (error) {
             message = error.message || "Não consegui concluir a organização.";
