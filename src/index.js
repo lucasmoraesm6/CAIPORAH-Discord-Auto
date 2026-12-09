@@ -418,29 +418,18 @@ async function setupCommunity(env, guildId) {
 }
 
 async function findCertificationReviewChannel(env, guildId) {
-  // Prefer an explicitly configured channel, then resolve the existing team log channel.
-  if (env.REVIEW_CHANNEL_ID) {
-    const configured = await discord(env, `/channels/${env.REVIEW_CHANNEL_ID}`);
-    if (configured.ok) {
-      const channel = await configured.json();
-      if (channel.guild_id === guildId && channel.type === 0) return channel.id;
-    }
-  }
-
-  const response = await discord(env, `/guilds/${guildId}/channels`);
+  // Canal definido pelo proprietário para receber TODAS as solicitações de certificação.
+  const channelId = "1579905195637481494";
+  const response = await discord(env, `/channels/${channelId}`);
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(`Não consegui consultar os canais da equipe (HTTP ${response.status}). ${detail.slice(0, 250)}`);
+    throw new Error(`Não consegui acessar o canal de certificação <#${channelId}> (HTTP ${response.status}). ${detail.slice(0, 250)}`);
   }
-  const channels = await response.json();
-  const teamCategory = channels.find(c => c.type === 4 && normalizeName(c.name) === "equipe");
-  const review = channels.find(c =>
-    c.type === 0 &&
-    normalizeName(c.name) === "registroseelogs" &&
-    (!teamCategory || c.parent_id === teamCategory.id)
-  );
-  if (!review) throw new Error('Não encontrei o canal privado #registros-e-logs dentro de EQUIPE. Configure REVIEW_CHANNEL_ID no Worker ou confira o canal.');
-  return review.id;
+  const channel = await response.json();
+  if (channel.guild_id !== guildId || channel.type !== 0) {
+    throw new Error(`O canal configurado <#${channelId}> não é um canal de texto deste servidor.`);
+  }
+  return channel.id;
 }
 
 async function handleInteraction(interaction, env) {
