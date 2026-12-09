@@ -646,6 +646,7 @@ async function publishCaiporahYouTubeUploads(env) {
     }
     known.add(video.videoId);
     posted++;
+    if (posted >= 6) break;
   }
   return { posted, found: entries.length, channel: youtubeChannelId, guild: guildId };
 }
