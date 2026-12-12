@@ -759,8 +759,12 @@ export default {
     console.log("CAIPORAH YouTube: execução agendada iniciada", new Date().toISOString());
     ctx.waitUntil((async () => {
       try {
-        const verification = await ensureCreatorVerificationConfigured(env);
-        console.log("CAIPORAH Social: painel de verificação", JSON.stringify(verification));
+        try {
+          const verification = await ensureCreatorVerificationConfigured(env);
+          console.log("CAIPORAH Social: painel de verificação", JSON.stringify(verification));
+        } catch (verificationError) {
+          console.error("CAIPORAH Social: falha ao configurar painel", verificationError?.stack || verificationError?.message || String(verificationError));
+        }
         const result = await publishCaiporahYouTubeUploads(env);
         console.log("CAIPORAH YouTube: execução concluída", JSON.stringify(result));
       } catch (error) {
