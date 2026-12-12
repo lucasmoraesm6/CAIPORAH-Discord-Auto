@@ -513,6 +513,13 @@ async function handleInteraction(interaction, env) {
     }
   }
 
+  if (interaction.type === 2 && interaction.data.name === "configurar-verificacao-criadores") {
+    const guildId=interaction.guild_id,actorId=interaction.member?.user?.id;
+    const g=await discord(env,"/guilds/"+guildId),guild=g.ok?await g.json():null;
+    if(guildId!=="1579525325849763842"||!guild||guild.owner_id!==actorId)return json({type:4,data:{content:"Somente o dono do servidor pode configurar o painel de verificação.",flags:64}});
+    try{const ids=await setupCreatorVerification(env,guildId);return json({type:4,data:{flags:64,content:"Painel de criadores configurado! 💜\\n• Categoria: **◆ CRIADORES**\\n• Canal público: <#"+ids.publicChannelId+">\\n• Análise privada: <#"+ids.reviewChannelId+">\\n• Painel publicado ou atualizado sem duplicações."}})}catch(e){return json({type:4,data:{content:e.message||"Falha ao configurar o painel.",flags:64}})}
+  }
+
   if (interaction.type === 2 && interaction.data.name === "configurar-fundador") {
     const guildId = interaction.guild_id;
     const actorId = interaction.member?.user?.id;
@@ -610,6 +617,11 @@ async function handleInteraction(interaction, env) {
 
     return json({ type: 4, data: { content: "Solicitação enviada! Aguarde a análise da equipe. 💜", flags: 64 } });
   }
+
+  if(interaction.type===3&&interaction.data.custom_id==="creator:open")return json(creatorModalResponse());
+  if(interaction.type===5&&interaction.data.custom_id==="creator_verification_request")return await submitCreatorVerification(interaction,env);
+  if(interaction.type===3&&(interaction.data.custom_id||"").startsWith("creatorapprove:"))return await reviewCreatorVerification(interaction,env,"approve",interaction.data.custom_id.split(":")[1]);
+  if(interaction.type===3&&(interaction.data.custom_id||"").startsWith("creatorreject:"))return await reviewCreatorVerification(interaction,env,"reject",interaction.data.custom_id.split(":")[1]);
 
   if (interaction.type === 3 && interaction.data.custom_id?.includes(":")) {
     const [action, targetUserId] = interaction.data.custom_id.split(":");
