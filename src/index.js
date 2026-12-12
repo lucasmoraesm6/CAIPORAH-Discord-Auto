@@ -450,6 +450,24 @@ async function findCertificationReviewChannel(env, guildId) {
   return channel.id;
 }
 
+function creatorModalResponse(){return {type:9,data:{custom_id:"creator_verification_request",title:"Verificação CAIPORAH",components:[{type:18,label:"Nome artístico",component:{type:4,custom_id:"creator_name",style:1,min_length:2,max_length:50,required:true}},{type:18,label:"Plataforma",component:{type:4,custom_id:"creator_platform",style:1,min_length:2,max_length:40,required:true}},{type:18,label:"Link do canal",component:{type:4,custom_id:"creator_link",style:1,min_length:8,max_length:100,required:true}},{type:18,label:"Tipo de conteúdo",component:{type:4,custom_id:"creator_content",style:2,min_length:3,max_length:90,required:true}},{type:18,label:"Por que merece o selo?",component:{type:4,custom_id:"creator_reason",style:2,min_length:10,max_length:300,required:true}}]}}}
+async function setupCreatorVerification(env,guildId){
+ const rr=await discord(env,"/guilds/"+guildId+"/roles"),cr=await discord(env,"/guilds/"+guildId+"/channels");
+ if(!rr.ok||!cr.ok)throw new Error("Não consegui consultar cargos e canais.");
+ const roles=await rr.json(),channels=await cr.json(),staff=roles.find(r=>r.name.toLowerCase()==="staff");
+ if(!staff)throw new Error('Não encontrei o cargo Staff.');
+ let cat=channels.find(c=>c.type===4&&c.name.toLowerCase()==="◆ criadores");
+ if(!cat){const x=await discord(env,"/guilds/"+guildId+"/channels",{method:"POST",body:JSON.stringify({name:"◆ CRIADORES",type:4})});if(!x.ok)throw new Error("Falha ao criar a categoria.");cat=await x.json()}
+ const specs=[{name:"💎┃verificacao-de-criadores",topic:"Solicite seu selo oficial de criador verificado.",permission_overwrites:[{id:guildId,type:0,allow:"67584",deny:"2048"},{id:staff.id,type:0,allow:"69632"}]},{name:"🛡️┃analise-de-verificacoes",topic:"Área privada da equipe para analisar solicitações.",permission_overwrites:[{id:guildId,type:0,deny:"1024"},{id:staff.id,type:0,allow:"69632"}]}];
+ const ids={categoryId:cat.id};
+ for(const spec of specs){let ch=channels.find(c=>c.type===0&&c.name===spec.name);if(!ch){const x=await discord(env,"/guilds/"+guildId+"/channels",{method:"POST",body:JSON.stringify({...spec,type:0,parent_id:cat.id})});if(!x.ok)throw new Error("Falha ao criar "+spec.name);ch=await x.json()}if(spec.name.startsWith("💎"))ids.publicChannelId=ch.id;else ids.reviewChannelId=ch.id}
+ const panel={embeds:[{title:"💎 CAIPORAH • VERIFICAÇÃO DE CRIADORES",description:"━━━━━━━━━━━━━━━━━━━━\\n**SEU CONTEÚDO. SUA MARCA. SEU RECONHECIMENTO.**\\nSolicite seu selo oficial na CAIPORAH Social.\\n\\n✨ **QUEM PODE SOLICITAR?**\\nYouTubers, streamers e criadores de conteúdo gamer.\\n\\n🛡️ **COMO FUNCIONA?**\\n1. Toque no botão abaixo.\\n2. Preencha seus dados e envie o link do canal.\\n3. A equipe analisará seu perfil.\\n4. Se aprovado, o selo 💎 aparecerá no perfil e nas publicações.\\n\\n🔒 O selo é gratuito e concedido somente após análise da equipe.\\n━━━━━━━━━━━━━━━━━━━━",color:0x8B5CF6,footer:{text:"CAIPORAH SOCIAL • IDENTIDADE OFICIAL • CAIPORAH_SOCIAL_VERIFICATION_PANEL"}}],components:[{type:1,components:[{type:2,style:1,label:"SOLICITAR SELO VERIFICADO",custom_id:"creator:open",emoji:{name:"💜"}}]}]};
+ const hist=await discord(env,"/channels/"+ids.publicChannelId+"/messages?limit=50");if(!hist.ok)throw new Error("Não consegui consultar o painel.");const msgs=await hist.json(),old=msgs.find(m=>m.author?.bot&&(m.embeds||[]).some(e=>(e.footer?.text||"").includes("CAIPORAH_SOCIAL_VERIFICATION_PANEL")));
+ const sent=old?await discord(env,"/channels/"+ids.publicChannelId+"/messages/"+old.id,{method:"PATCH",body:JSON.stringify(panel)}):await discord(env,"/channels/"+ids.publicChannelId+"/messages",{method:"POST",body:JSON.stringify(panel)});
+ if(!sent.ok)throw new Error("Não consegui publicar o painel.");
+ return ids;
+}
+
 async function handleInteraction(interaction, env) {
   const bunkerResponse = await handleBunker(interaction, env);
   if (bunkerResponse) return bunkerResponse;
