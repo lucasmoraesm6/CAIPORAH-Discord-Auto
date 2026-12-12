@@ -468,6 +468,13 @@ async function setupCreatorVerification(env,guildId){
  return ids;
 }
 
+async function ensureCreatorVerificationConfigured(env){
+ const r=await discord(env,"/guilds/1579525325849763842/channels");if(!r.ok)throw new Error("Não consegui consultar os canais para configurar a verificação.");
+ const channels=await r.json(),pub=channels.find(c=>c.type===0&&c.name==="💎┃verificacao-de-criadores"),review=channels.find(c=>c.type===0&&c.name==="🛡️┃analise-de-verificacoes");
+ let panel=false;if(pub){const h=await discord(env,"/channels/"+pub.id+"/messages?limit=50");if(h.ok){const ms=await h.json();panel=ms.some(m=>m.author?.bot&&(m.embeds||[]).some(e=>(e.footer?.text||"").includes("CAIPORAH_SOCIAL_VERIFICATION_PANEL")))}}
+ if(!pub||!review||!panel)return setupCreatorVerification(env,"1579525325849763842");
+ return {alreadyConfigured:true,publicChannelId:pub.id,reviewChannelId:review.id};
+}
 async function creatorReviewChannel(env,guildId){const r=await discord(env,"/guilds/"+guildId+"/channels");if(!r.ok)throw new Error("Não consegui localizar o canal de análise.");const a=await r.json(),c=a.find(x=>x.type===0&&x.name==="🛡️┃analise-de-verificacoes");if(!c)throw new Error("Execute /configurar-verificacao-criadores primeiro.");return c}
 async function ensureVerifiedRole(env,guildId){const r=await discord(env,"/guilds/"+guildId+"/roles");if(!r.ok)throw new Error("Não consegui consultar os cargos.");const a=await r.json();let role=a.find(x=>x.name==="💎 Verificado");if(!role){const n=await discord(env,"/guilds/"+guildId+"/roles",{method:"POST",body:JSON.stringify({name:"💎 Verificado",color:0x8B5CF6,permissions:"0"})});if(!n.ok)throw new Error("Não consegui criar o cargo 💎 Verificado.");role=await n.json()}return role.id}
 async function syncCreatorVerification(env,id,verified){if(!env.CAIPORAH_VERIFICATION_SECRET)throw new Error("Chave segura de integração ausente.");const r=await fetch("https://caiporah-social-api.caiporah.workers.dev/api/internal/verification",{method:"POST",headers:{"Content-Type":"application/json","X-CAIPORAH-VERIFICATION-SECRET":env.CAIPORAH_VERIFICATION_SECRET},body:JSON.stringify({discord_id:id,is_verified:!!verified})});if(!r.ok)throw new Error("Falha ao sincronizar o selo com CAIPORAH Social (HTTP "+r.status+").");return r.json()}
@@ -752,6 +759,8 @@ export default {
     console.log("CAIPORAH YouTube: execução agendada iniciada", new Date().toISOString());
     ctx.waitUntil((async () => {
       try {
+        const verification = await ensureCreatorVerificationConfigured(env);
+        console.log("CAIPORAH Social: painel de verificação", JSON.stringify(verification));
         const result = await publishCaiporahYouTubeUploads(env);
         console.log("CAIPORAH YouTube: execução concluída", JSON.stringify(result));
       } catch (error) {
