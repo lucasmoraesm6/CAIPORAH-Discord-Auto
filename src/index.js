@@ -1350,6 +1350,28 @@ export default {
         ctx.waitUntil(processCertificationButton(interaction, env));
         return accepted;
       }
+      if (interaction.type === 5 && interaction.data?.custom_id === "creator_verification_request") {
+        // Confirma o envio do modal dentro do prazo do Discord e conclui o
+        // encaminhamento da solicitação em segundo plano.
+        const accepted = json({ type: 5, data: { flags: 64 } });
+        ctx.waitUntil((async () => {
+          let payload;
+          try {
+            const result = await submitCreatorVerification(interaction, env);
+            const resultBody = await result.json();
+            payload = resultBody?.data || { content: "Não consegui concluir sua solicitação. Tente novamente." };
+          } catch (error) {
+            console.error("CAIPORAH Social: falha ao enviar verificação de criador", error?.stack || error?.message || String(error));
+            payload = { content: "Ocorreu um erro ao encaminhar sua solicitação. A equipe foi notificada; tente novamente mais tarde." };
+          }
+          await fetch("https://discord.com/api/v10/webhooks/" + interaction.application_id + "/" + interaction.token + "/messages/@original", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+        })());
+        return accepted;
+      }
       return await handleInteraction(interaction, env);
     } catch {
       return json({ type: 4, data: { content: "Ocorreu um erro interno. Avise a administração.", flags: 64 } });
