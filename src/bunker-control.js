@@ -46,7 +46,10 @@ async function findControlChannel(env, create = false) {
   const roles = await rolesRes.json();
   const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores"].includes(norm(r.name)));
   if (!staff.length) throw new Error("Não encontrei os cargos Staff/ADM para proteger o painel.");
-  const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "68608" })), ...(env.DISCORD_APP_ID ? [{ id: env.DISCORD_APP_ID, type: 1, allow: "68608" }] : [])];
+  const meRes = await api(env, "/users/@me");
+  const me = meRes.ok ? await meRes.json() : null;
+  const botId = me?.id || env.DISCORD_APP_ID;
+  const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "84992" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
   const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({ name: "controle-bunker", type: 0, parent_id: category.id, topic: "Central privada da Staff • produção, progresso e encomendas do Bunker.", permission_overwrites: overwrites }) });
   if (!made.ok) throw new Error("Não consegui criar #controle-bunker. Confira a permissão Gerenciar Canais do bot.");
   return made.json();
@@ -58,15 +61,38 @@ async function messages(env, channelId) {
 }
 async function loadState(env, channelId) {
   const list = await messages(env, channelId);
-  const stored = list.find(m => (m.content || "").startsWith(MARK));
-  if (stored) { try { return { state: JSON.parse(stored.content.slice(MARK.length)), stateMessageId: stored.id, list }; } catch {} }
-  return { state: { production: null, orders: [], history: [], nextOrder: 1 }, stateMessageId: null, list };
+  const stored = list.filter(m => (m.content || "").startsWith(MARK));
+  if (stored.length) {
+    try {
+      const first = stored[0].content.slice(MARK.length);
+      let raw;
+      if (/^0\/\d+:/.test(first)) {
+        const ordered = stored.map(m => {
+          const match = m.content.slice(MARK.length).match(/^(\d+)\/(\d+):(.*)$/s);
+          return match ? { index: Number(match[1]), chunk: match[3] } : null;
+        }).filter(Boolean).sort((x, y) => x.index - y.index);
+        raw = ordered.map(x => x.chunk).join("");
+      } else raw = first;
+      return { state: JSON.parse(raw), stateMessageIds: stored.map(m => m.id), list };
+    } catch {}
+  }
+  return { state: { production: null, orders: [], history: [], nextOrder: 1 }, stateMessageIds: [], list };
 }
-async function saveState(env, channelId, state, stateMessageId) {
-  const content = MARK + JSON.stringify(state);
-  const r = stateMessageId ? await api(env, "/channels/" + channelId + "/messages/" + stateMessageId, { method: "PATCH", body: JSON.stringify({ content }) }) : await api(env, "/channels/" + channelId + "/messages", { method: "POST", body: JSON.stringify({ content }) });
-  if (!r.ok) throw new Error("Não consegui salvar os dados do Bunker.");
-  return (await r.json()).id;
+async function saveState(env, channelId, state, stateMessageIds = []) {
+  const raw = JSON.stringify(state), size = 1700, chunks = [];
+  for (let i = 0; i < raw.length; i += size) chunks.push(raw.slice(i, i + size));
+  if (!chunks.length) chunks.push("{}");
+  const ids = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const content = MARK + i + "/" + chunks.length + ":" + chunks[i], oldId = stateMessageIds[i];
+    const r = oldId
+      ? await api(env, "/channels/" + channelId + "/messages/" + oldId, { method: "PATCH", body: JSON.stringify({ content }) })
+      : await api(env, "/channels/" + channelId + "/messages", { method: "POST", body: JSON.stringify({ content }) });
+    if (!r.ok) throw new Error("Não consegui salvar os dados do Bunker.");
+    ids.push((await r.json()).id);
+  }
+  for (const extra of stateMessageIds.slice(chunks.length)) await api(env, "/channels/" + channelId + "/messages/" + extra, { method: "DELETE" });
+  return ids;
 }
 function statusLabel(status) { return ({ aguardando: "🕓 Aguardando", em_producao: "🔧 Em produção", pronto: "📬 Pronto", entregue: "✅ Entregue", cancelado: "❌ Cancelado" })[status] || status; }
 function panelPayload(state) {
@@ -126,7 +152,7 @@ async function publishPanel(env, channelId, state, panelMessageId) {
 }
 export async function configureBunkerControl(env) {
   const channel = await findControlChannel(env, true), loaded = await loadState(env, channel.id);
-  const stateId = await saveState(env, channel.id, loaded.state, loaded.stateMessageId);
+  const stateId = await saveState(env, channel.id, loaded.state, loaded.stateMessageIds);
   const panel = loaded.list.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PANEL_MARK)));
   const panelId = await publishPanel(env, channel.id, loaded.state, panel?.id);
   return { channelId: channel.id, panelId, stateId };
@@ -165,7 +191,7 @@ export async function handleBunkerControl(interaction, env) {
     if (!p || currentProgress(p) >= 100) return reply({ type: 4, data: { content: "Não existe produção ativa para pausar ou retomar.", flags: 64 } });
     if (p.paused) { p.paused = false; p.startedAt = Date.now(); }
     else { p.elapsedMs = (p.elapsedMs || 0) + Math.max(0, Date.now() - (p.startedAt || Date.now())); p.startedAt = null; p.paused = true; }
-    await saveState(env, channel.id, state, loaded.stateMessageId);
+    await saveState(env, channel.id, state, loaded.stateMessageIds);
     return reply({ type: 7, data: panelPayload(state) });
   }
   if (interaction.type === 3 && custom === "bctrl:refresh") return reply({ type: 7, data: panelPayload(state) });
@@ -179,7 +205,7 @@ export async function handleBunkerControl(interaction, env) {
     if (!Number.isFinite(duration) || duration < 1 || duration > 10080) return reply({ type: 4, data: { content: "Informe uma duração entre 1 e 10080 minutos.", flags: 64 } });
     if (state.production && currentProgress(state.production) < 100) state.history = [...(state.history || []), { product: state.production.product, result: "Substituída antes da conclusão" }].slice(-20);
     state.production = { product: getField(interaction.data, "product"), durationMs: duration * 60000, quantity: getField(interaction.data, "quantity"), notes: getField(interaction.data, "notes"), elapsedMs: 0, startedAt: Date.now(), paused: false, createdAt: Date.now() };
-    await saveState(env, channel.id, state, loaded.stateMessageId); await publishPanel(env, channel.id, state, panelId);
+    await saveState(env, channel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
     return reply({ type: 4, data: { content: "🟢 Produção iniciada: **" + esc(state.production.product) + "**. O progresso será calculado automaticamente e atualizado a cada minuto.", flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitorder") {
@@ -187,7 +213,7 @@ export async function handleBunkerControl(interaction, env) {
     if (state.orders.length >= 100) return reply({ type: 4, data: { content: "Limite de 100 encomendas no histórico. Arquive pedidos antigos antes de adicionar mais.", flags: 64 } });
     const id = "B" + String(state.nextOrder || 1).padStart(3, "0"); state.nextOrder = (state.nextOrder || 1) + 1;
     state.orders.push({ id, customer: getField(interaction.data, "customer"), product: getField(interaction.data, "orderproduct"), quantity: getField(interaction.data, "orderquantity"), priority: getField(interaction.data, "priority") || "Normal", deadline: getField(interaction.data, "deadline"), status: "aguardando", createdAt: Date.now() });
-    await saveState(env, channel.id, state, loaded.stateMessageId); await publishPanel(env, channel.id, state, panelId);
+    await saveState(env, channel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
     return reply({ type: 4, data: { content: "📦 Encomenda **" + id + "** registrada com sucesso!", flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitadjust") {
@@ -195,7 +221,7 @@ export async function handleBunkerControl(interaction, env) {
     if (!Number.isFinite(value) || value < 0 || value > 100 || !state.production) return reply({ type: 4, data: { content: "Porcentagem inválida ou nenhuma produção cadastrada.", flags: 64 } });
     const p = state.production; p.elapsedMs = p.durationMs * value / 100; p.startedAt = p.paused || value === 100 ? null : Date.now();
     if (value === 100) { p.paused = true; state.history = [...(state.history || []), { product: p.product, result: "Concluída" }].slice(-20); }
-    await saveState(env, channel.id, state, loaded.stateMessageId); await publishPanel(env, channel.id, state, panelId);
+    await saveState(env, channel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
     return reply({ type: 4, data: { content: "📊 Progresso atualizado para **" + pct(value) + "%**.", flags: 64 } });
   }
   if (interaction.type === 5 && custom.startsWith("bctrl:submitorderstatus:")) {
@@ -205,7 +231,7 @@ export async function handleBunkerControl(interaction, env) {
     const order = (state.orders || []).find(o => o.id === id);
     if (!order) return reply({ type: 4, data: { content: "Encomenda não encontrada.", flags: 64 } });
     order.status = ({ emproducao: "em_producao" })[status] || status; order.updatedAt = Date.now();
-    await saveState(env, channel.id, state, loaded.stateMessageId); await publishPanel(env, channel.id, state, panelId);
+    await saveState(env, channel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
     return reply({ type: 4, data: { content: "Encomenda **" + id + "** atualizada: **" + statusLabel(order.status) + "**.", flags: 64 } });
   }
   return null;
@@ -218,7 +244,7 @@ export async function refreshBunkerControl(env) {
     if (p && !p.paused && currentProgress(p) >= 100) {
       p.elapsedMs = p.durationMs; p.startedAt = null; p.paused = true;
       loaded.state.history = [...(loaded.state.history || []), { product: p.product, result: "Concluída automaticamente" }].slice(-20);
-      await saveState(env, channel.id, loaded.state, loaded.stateMessageId);
+      await saveState(env, channel.id, loaded.state, loaded.stateMessageIds);
     }
     const panel = loaded.list.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PANEL_MARK)));
     if (panel) await publishPanel(env, channel.id, loaded.state, panel.id);
