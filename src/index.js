@@ -103,55 +103,69 @@ async function createBrabosCategory(env, guildId) {
   const roles = await rolesResponse.json();
   const memberRole = roles.find((r) => r.name.toLowerCase() === "membro");
   const staffRole = roles.find((r) => r.name.toLowerCase() === "staff");
-  if (!memberRole || !staffRole) throw new Error('Preciso dos cargos "Membro" e "Staff".');
+  const brabosRole = roles.find((r) => r.name.toLowerCase() === "brabos rp");
+  if (!memberRole || !staffRole || !brabosRole) {
+    throw new Error('Preciso dos cargos "Membro", "Staff" e "Brabos RP" para configurar o acesso.');
+  }
 
   const categoryName = "Os Brabos";
   const existing = await discord(env, `/guilds/${guildId}/channels`);
   if (!existing.ok) throw new Error("Não consegui consultar os canais.");
   const channels = await existing.json();
-  if (channels.some((c) => c.name.toLowerCase() === categoryName.toLowerCase() && c.type === 4)) {
-    throw new Error('A categoria "Os Brabos" já existe.');
-  }
-
   const overwrites = [
     { id: guildId, type: 0, deny: "1024" },
     { id: memberRole.id, type: 0, allow: "1024" },
-    { id: staffRole.id, type: 0, allow: "1024" }
+    { id: staffRole.id, type: 0, allow: "1024" },
+    { id: brabosRole.id, type: 0, allow: "1024" }
   ];
-  const categoryResponse = await discord(env, `/guilds/${guildId}/channels`, {
-    method: "POST",
-    body: JSON.stringify({ name: categoryName, type: 4, permission_overwrites: overwrites })
-  });
-  if (!categoryResponse.ok) throw new Error("Falha ao criar a categoria. Confira se o bot tem Gerenciar Canais.");
-  const category = await categoryResponse.json();
+
+  let category = channels.find((c) => c.name.toLowerCase() === categoryName.toLowerCase() && c.type === 4);
+  if (category) {
+    const updated = await discord(env, `/channels/${category.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ permission_overwrites: overwrites })
+    });
+    if (!updated.ok) throw new Error('Encontrei a categoria "Os Brabos", mas não consegui atualizar suas permissões. Confira Gerenciar Canais.');
+    category = await updated.json();
+  } else {
+    const created = await discord(env, `/guilds/${guildId}/channels`, {
+      method: "POST",
+      body: JSON.stringify({ name: categoryName, type: 4, permission_overwrites: overwrites })
+    });
+    if (!created.ok) throw new Error("Falha ao criar a categoria. Confira se o bot tem Gerenciar Canais.");
+    category = await created.json();
+  }
 
   const channelSpecs = [
     { name: "bate-papo", type: 0, permission_overwrites: [
       { id: guildId, type: 0, deny: "1024" },
       { id: memberRole.id, type: 0, allow: "68608" },
-      { id: staffRole.id, type: 0, allow: "68608" }
+      { id: staffRole.id, type: 0, allow: "68608" },
+      { id: brabosRole.id, type: 0, allow: "68608" }
     ]},
     { name: "midia-e-clipes", type: 0, permission_overwrites: [
       { id: guildId, type: 0, deny: "1024" },
       { id: memberRole.id, type: 0, allow: "68608" },
-      { id: staffRole.id, type: 0, allow: "68608" }
+      { id: staffRole.id, type: 0, allow: "68608" },
+      { id: brabosRole.id, type: 0, allow: "68608" }
     ]},
     { name: "sala-dos-brabos", type: 2, permission_overwrites: [
       { id: guildId, type: 0, deny: "1024" },
       { id: memberRole.id, type: 0, allow: "1049600" },
-      { id: staffRole.id, type: 0, allow: "1049600" }
+      { id: staffRole.id, type: 0, allow: "1049600" },
+      { id: brabosRole.id, type: 0, allow: "1049600" }
     ]}
   ];
+
   for (const spec of channelSpecs) {
-    const response = await discord(env, `/guilds/${guildId}/channels`, {
-      method: "POST",
-      body: JSON.stringify({ ...spec, parent_id: category.id })
-    });
-    if (!response.ok) throw new Error(`Categoria criada, mas falhou ao criar o canal ${spec.name}.`);
+    const current = channels.find((c) => c.parent_id === category.id && c.name.toLowerCase() === spec.name);
+    const response = current
+      ? await discord(env, `/channels/${current.id}`, { method: "PATCH", body: JSON.stringify({ permission_overwrites: spec.permission_overwrites }) })
+      : await discord(env, `/guilds/${guildId}/channels`, { method: "POST", body: JSON.stringify({ ...spec, parent_id: category.id }) });
+    if (!response.ok) throw new Error(`Não consegui configurar as permissões do canal ${spec.name}. Confira Gerenciar Canais.`);
   }
   return category.id;
 }
-
 
 async function isFounderOrOwner(env, guildId, userId) {
   const g = await discord(env, `/guilds/${guildId}`);
@@ -634,7 +648,7 @@ async function handleInteraction(interaction, env) {
     }
     try {
       await createBrabosCategory(env, guildId);
-      return json({ type: 4, data: { content: 'Categoria **Os Brabos** criada com os canais **#bate-papo**, **#midia-e-clipes** e **Sala dos Brabos**. Acesso liberado somente para **Membro** e **Staff**. 💜', flags: 64 } });
+      return json({ type: 4, data: { content: 'Categoria **Os Brabos** criada/atualizada. O acesso agora é liberado para **Brabos RP**, **Membro** e **Staff**, inclusive nos canais internos. 💜', flags: 64 } });
     } catch (error) {
       return json({ type: 4, data: { content: error.message || "Não consegui criar a categoria.", flags: 64 } });
     }
