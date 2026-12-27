@@ -14,6 +14,7 @@ const commands = [
   { name: "configurar-comunidade", description: "Organizar canais, publicar introduções e painel de certificação" },
   { name: "configurar-verificacao-criadores", description: "Criar painel visual e canais de verificação de criadores" },
   { name: "configurar-bunker", description: "Criar painel e sistema de recrutamento do BUNKER" },
+  { name: "configurar-bunker-control", description: "Configurar a central de produção e encomendas do BUNKER" },
   { name: "fundador-ajuda", description: "Ver os comandos disponíveis na central do Fundador" },
   { name: "fundador-listar", description: "Listar todas as categorias e canais do servidor" },
   { name: "fundador-cargos", description: "Listar os cargos do servidor e seus IDs" },

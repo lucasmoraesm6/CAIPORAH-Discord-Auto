@@ -1,4 +1,5 @@
 import { handleBunker, configureBunker } from "./bunker.js";
+import { handleBunkerControl, refreshBunkerControl } from "./bunker-control.js";
 const hexToBytes = (hex) => new Uint8Array((hex.match(/.{1,2}/g) || []).map((b) => parseInt(b, 16)));
 
 async function verifyDiscordRequest(body, signature, timestamp, publicKey) {
@@ -800,6 +801,8 @@ async function handleInteraction(interaction, env) {
     return await reviewCreatorVerification(interaction, env, "reject", interaction.data.custom_id.split(":")[1]);
   }
 
+  const bunkerControlResponse = await handleBunkerControl(interaction, env);
+  if (bunkerControlResponse) return bunkerControlResponse;
   const bunkerResponse = await handleBunker(interaction, env);
   if (bunkerResponse) return bunkerResponse;
   if (interaction.type === 1) return json({ type: 1 });
@@ -1233,6 +1236,7 @@ async function publishCaiporahYouTubeUploads(env) {
 
 export default {
   async scheduled(controller, env, ctx) {
+    if (controller.cron === "*/1 * * * *") { ctx.waitUntil(refreshBunkerControl(env)); return; }
     console.log("CAIPORAH YouTube: execução agendada iniciada", new Date().toISOString());
     ctx.waitUntil((async () => {
       try {
