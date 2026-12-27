@@ -114,7 +114,7 @@ function productionCard(key, prod, now) {
   const meta = CATALOG[key], percent = currentProgress(prod, now);
   const active = !!prod && !prod.paused && percent < 100;
   if (!prod) return { name: meta.emoji + " " + meta.label, value: "⚫ **PARADO**\nNenhuma mercadoria selecionada. Use o seletor abaixo para iniciar.", inline: false };
-  return { name: meta.emoji + " " + meta.label, value: "**Mercadoria:** " + esc(prod.product) + "\n**Status:** " + (active ? "🟢 ATIVO" : percent >= 100 ? "✅ CONCLUÍDO" : "🟡 PAUSADO") + "\n**Quantidade:** " + esc(prod.quantity || "Não informada") + "\n**Progresso:** **" + percent + "%**\n" + progressBar(percent) + "\n**Tempo restante:** " + (percent >= 100 ? "Finalizado" : remaining(prod, now)), inline: false };
+  return { name: meta.emoji + " " + meta.label, value: "**Mercadoria:** " + esc(prod.product) + "\n**Status:** " + (active ? "🟢 ATIVO" : percent >= 100 ? "✅ CONCLUÍDO" : "🟡 PAUSADO") + "\n**Quantidade:** " + esc(prod.quantity || "Não informada") + "\n**Iniciada em:** " + formatStartedAt(prod.createdAt || prod.startedAt) + "\n**Progresso:** **" + percent + "%**\n" + progressBar(percent) + "\n**Tempo restante:** " + (percent >= 100 ? "Finalizado" : remaining(prod, now)), inline: false };
 }
 function statusLabel(status) { return ({ aguardando: "🕓 Aguardando", em_producao: "🔧 Em produção", pronto: "📬 Pronto", entregue: "✅ Entregue", cancelado: "❌ Cancelado" })[status] || status; }
 function panelPayload(state) {
