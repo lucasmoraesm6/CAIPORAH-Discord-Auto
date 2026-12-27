@@ -1023,6 +1023,56 @@ async function handleInteraction(interaction, env) {
 }
 
 
+async function processCertificationButton(interaction, env) {
+  const [action, targetUserId] = (interaction.data.custom_id || "").split(":");
+  const guildId = interaction.guild_id;
+  const actorId = interaction.member?.user?.id;
+  const appId = interaction.application_id;
+  const token = interaction.token;
+  const editOriginal = async (payload) => fetch("https://discord.com/api/v10/webhooks/" + appId + "/" + token + "/messages/@original", {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+  });
+  const ephemeral = async (content) => fetch("https://discord.com/api/v10/webhooks/" + appId + "/" + token, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content, flags: 64 })
+  });
+  try {
+    if (!["approve", "reject"].includes(action) || guildId !== "1579525325849763842" || !actorId || !/^\\d{17,20}$/.test(targetUserId || "")) {
+      await ephemeral("Ação de certificação inválida.");
+      return;
+    }
+    if (!(await hasSupportRole(env, guildId, actorId))) {
+      await ephemeral("Você não tem permissão para revisar solicitações.");
+      return;
+    }
+    if (action === "approve") {
+      await createBrabosCategory(env, guildId);
+      const brabosRoleId = await getRoleIdByName(env, guildId, "Brabos RP");
+      const roleResponse = await discord(env, "/guilds/" + guildId + "/members/" + targetUserId + "/roles/" + brabosRoleId, { method: "PUT" });
+      if (!roleResponse.ok) {
+        const detail = await roleResponse.text();
+        throw new Error("Não consegui atribuir o cargo Brabos RP (HTTP " + roleResponse.status + "): " + detail.slice(0, 220));
+      }
+      const verifyResponse = await discord(env, "/guilds/" + guildId + "/members/" + targetUserId);
+      if (!verifyResponse.ok || !((await verifyResponse.json()).roles || []).includes(brabosRoleId)) {
+        throw new Error("O cargo Brabos RP não apareceu no perfil do membro. Confira a hierarquia do bot.");
+      }
+    }
+    await publishCertificationStatus(env, guildId, targetUserId, actorId, action === "approve");
+    const approved = action === "approve";
+    await editOriginal({
+      embeds: [{
+        title: approved ? "Solicitação aprovada" : "Solicitação rejeitada",
+        description: "Solicitação de <@" + targetUserId + "> " + (approved ? "aprovada" : "rejeitada") + " por <@" + actorId + ">.",
+        color: approved ? 0x22C55E : 0xEF4444
+      }],
+      components: []
+    });
+  } catch (error) {
+    console.error("Falha ao processar botão de certificação", error?.stack || error?.message || String(error));
+    await ephemeral("Não consegui concluir a revisão: " + (error.message || String(error)));
+  }
+}
+
 async function publishCaiporahYouTubeUploads(env) {
   const channelId = "1579905150850703462";
   const guildId = "1579525325849763842";
@@ -1217,6 +1267,11 @@ export default {
             body: JSON.stringify({ content: message })
           });
         })());
+        return accepted;
+      }
+      if (interaction.type === 3 && /^(approve|reject):/.test(interaction.data?.custom_id || "")) {
+        const accepted = json({ type: 6 });
+        ctx.waitUntil(processCertificationButton(interaction, env));
         return accepted;
       }
       return await handleInteraction(interaction, env);
