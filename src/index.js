@@ -625,6 +625,28 @@ async function handleInteraction(interaction, env) {
     return json({ type: 4, data: { content: "Solicitação enviada! Aguarde a análise da equipe. 💜", flags: 64 } });
   }
 
+  // Botão de aceite das regras: preserva o botão já publicado, sem exigir novo painel ou custom_id específico.
+  if (interaction.type === 3 && interaction.guild_id === "1579525325849763842" && interaction.channel_id) {
+    const clickedChannel = await discord(env, "/channels/" + interaction.channel_id);
+    if (clickedChannel.ok) {
+      const channel = await clickedChannel.json();
+      if (channel.guild_id === interaction.guild_id && normalizeName(channel.name).includes("regras")) {
+        const userId = interaction.member?.user?.id || interaction.user?.id;
+        if (!userId) return json({ type: 4, data: { content: "Não consegui identificar sua conta. Tente novamente.", flags: 64 } });
+        let memberRoleId;
+        try { memberRoleId = await getRoleIdByName(env, interaction.guild_id, "Membro"); }
+        catch (error) { return json({ type: 4, data: { content: error.message || 'Cargo "Membro" não encontrado.', flags: 64 } }); }
+        const assigned = await discord(env, "/guilds/" + interaction.guild_id + "/members/" + userId + "/roles/" + memberRoleId, { method: "PUT" });
+        if (!assigned.ok) {
+          const detail = await assigned.text();
+          console.error("Falha ao atribuir cargo Membro após aceite das regras", assigned.status, detail);
+          return json({ type: 4, data: { content: "Não consegui liberar seu acesso. A equipe precisa conferir se o bot tem Gerenciar Cargos e se está acima do cargo Membro.", flags: 64 } });
+        }
+        return json({ type: 4, data: { content: "✅ Regras aceitas! O cargo **Membro** foi atribuído e seu acesso à comunidade foi liberado. 💜", flags: 64 } });
+      }
+    }
+  }
+
   if(interaction.type===3&&interaction.data.custom_id==="creator:open")return json(creatorModalResponse());
   if(interaction.type===5&&interaction.data.custom_id==="creator_verification_request")return await submitCreatorVerification(interaction,env);
   if(interaction.type===3&&(interaction.data.custom_id||"").startsWith("creatorapprove:"))return await reviewCreatorVerification(interaction,env,"approve",interaction.data.custom_id.split(":")[1]);
