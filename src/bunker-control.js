@@ -50,7 +50,7 @@ async function findControlChannel(env, create = false) {
   const me = meRes.ok ? await meRes.json() : null;
   const botId = me?.id || env.DISCORD_APP_ID;
   const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "84992" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
-  const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({ name: "controle-bunker", type: 0, parent_id: category.id, topic: "Central privada da Staff • produção, progresso e encomendas do Bunker.", permission_overwrites: overwrites }) });
+  const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({ name: "🏭・controle-bunker", type: 0, parent_id: category.id, topic: "Central privada da Staff • produção, progresso e encomendas do Bunker.", permission_overwrites: overwrites }) });
   if (!made.ok) throw new Error("Não consegui criar #controle-bunker. Confira a permissão Gerenciar Canais do bot.");
   return made.json();
 }
@@ -65,7 +65,7 @@ async function findStateChannel(env, create = false) {
   const botId = me?.id || env.DISCORD_APP_ID;
   if (!botId) throw new Error("Não consegui identificar o bot para proteger o armazenamento interno.");
   const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({
-    name: "bunker-dados-internos", type: 0, parent_id: category.id,
+    name: "🔒・bunker-dados-internos", type: 0, parent_id: category.id,
     topic: "Armazenamento técnico privado do Bunker Control Center. Não publicar mensagens manualmente.",
     permission_overwrites: [{ id: GUILD, type: 0, deny: "1024" }, { id: botId, type: 1, allow: "84992" }]
   }) });
@@ -178,9 +178,29 @@ async function publishPanel(env, channelId, state, panelMessageId) {
   if (!r.ok) throw new Error("Não consegui publicar/atualizar o painel visual do Bunker.");
   return (await r.json()).id;
 }
+async function styleAndReorderChannels(env, channel, stateChannel) {
+  const list = await getChannels(env);
+  const control = list.find(c => c.id === channel.id);
+  const state = list.find(c => c.id === stateChannel.id);
+  if (!control || !state) throw new Error("Não consegui localizar os canais do Bunker para organizar.");
+  const siblings = list.filter(c => c.parent_id === control.parent_id && c.type === 0 && c.id !== control.id);
+  const firstPosition = siblings.length ? Math.min(...siblings.map(c => c.position)) : control.position;
+  const controlUpdate = await api(env, "/channels/" + control.id, {
+    method: "PATCH",
+    body: JSON.stringify({ name: "🏭・controle-bunker", position: Math.max(0, firstPosition) })
+  });
+  if (!controlUpdate.ok) throw new Error("Não consegui renomear e mover o canal de controle.");
+  if (state.name !== "🔒・bunker-dados-internos") {
+    const stateUpdate = await api(env, "/channels/" + state.id, {
+      method: "PATCH", body: JSON.stringify({ name: "🔒・bunker-dados-internos" })
+    });
+    if (!stateUpdate.ok) throw new Error("Não consegui adicionar o emoji ao canal interno.");
+  }
+}
 export async function configureBunkerControl(env) {
   const channel = await findControlChannel(env, true);
   const stateChannel = await findStateChannel(env, true);
+  await styleAndReorderChannels(env, channel, stateChannel);
   const oldLoaded = await loadState(env, channel.id);
   const storedLoaded = await loadState(env, stateChannel.id);
   const loaded = storedLoaded.stateMessageIds.length ? storedLoaded : oldLoaded;
