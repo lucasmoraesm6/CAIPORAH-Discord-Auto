@@ -186,7 +186,8 @@ export async function handleBunkerControl(interaction, env) {
     const sector = custom.split(":")[2], index = Number(interaction.data.values?.[0]), product = CATALOG[sector]?.products[index];
     if (!product) return reply({ type: 4, data: { content: "Mercadoria inválida para este setor.", flags: 64 } });
     return reply(modal("bctrl:submitprod:" + sector + ":" + index, "Iniciar • " + product.slice(0, 35), [
-    input("hours", "Duração • horas", "Ex.: 2 (zero se não precisar)", 1, false, 3),\n    input("minutes", "Duração • minutos", "Ex.: 30 (de 0 a 59)", 1, false, 2),
+    input("hours", "Duração • horas", "Ex.: 2 (zero se não precisar)", 1, false, 3),
+    input("minutes", "Duração • minutos", "Ex.: 30 (de 0 a 59)", 1, false, 2),
     input("quantity", "Quantidade", "Ex.: 50 unidades", 1, false, 40),
     input("notes", "Observações", "Detalhes opcionais", 2, false, 300)
   ]));
