@@ -73,7 +73,7 @@ async function loadState(env, channelId) {
         }).filter(Boolean).sort((x, y) => x.index - y.index);
         raw = ordered.map(x => x.chunk).join("");
       } else raw = first;
-      return { state: JSON.parse(raw), stateMessageIds: stored.slice().sort((a, b) => { const ai = Number((a.content.slice(MARK.length).match(/^(\\d+)\\//) || [0, 0])[1]); const bi = Number((b.content.slice(MARK.length).match(/^(\\d+)\\//) || [0, 0])[1]); return ai - bi; }).map(m => m.id), list };
+      return { state: JSON.parse(raw), stateMessageIds: stored.slice().sort((a, b) => { const ai = parseInt(a.content.slice(MARK.length), 10) || 0; const bi = parseInt(b.content.slice(MARK.length), 10) || 0; return ai - bi; }).map(m => m.id), list };
     } catch {}
   }
   return { state: { production: null, orders: [], history: [], nextOrder: 1 }, stateMessageIds: [], list };
