@@ -216,8 +216,10 @@ export async function handleBunkerControl(interaction, env) {
   if (interaction.type === 5 && custom.startsWith("bctrl:submitprod:")) {
     const [, , sector, productIndex] = custom.split(":"), product = CATALOG[sector]?.products[Number(productIndex)];
     if (!product) return reply({ type: 4, data: { content: "Mercadoria inválida. Selecione novamente no painel.", flags: 64 } });
-    const duration = Number(getField(interaction.data, "duration"));
-    if (!Number.isFinite(duration) || duration < 1 || duration > 10080) return reply({ type: 4, data: { content: "Informe uma duração entre 1 e 10080 minutos.", flags: 64 } });
+    const hoursRaw = getField(interaction.data, "hours") || "0", minutesRaw = getField(interaction.data, "minutes") || "0";
+    const hours = Number(hoursRaw), minutes = Number(minutesRaw), duration = hours * 60 + minutes;
+    if (!/^\\d+$/.test(hoursRaw) || !/^\\d+$/.test(minutesRaw) || !Number.isInteger(hours) || !Number.isInteger(minutes) || hours < 0 || hours > 168 || minutes < 0 || minutes > 59 || duration < 1 || duration > 10080)
+      return reply({ type: 4, data: { content: "Informe horas entre 0 e 168 e minutos entre 0 e 59. A duração total deve ser de pelo menos 1 minuto e no máximo 7 dias.", flags: 64 } });
     if (state.productions[sector] && currentProgress(state.productions[sector]) < 100) state.history = [...(state.history || []), { product: state.productions[sector].product, result: "Substituída antes da conclusão" }].slice(-20);
     state.productions[sector] = { sector, product, durationMs: duration * 60000, durationHours: hours, durationMinutes: minutes, quantity: getField(interaction.data, "quantity"), notes: getField(interaction.data, "notes"), elapsedMs: 0, startedAt: Date.now(), paused: false, createdAt: Date.now() };
     await saveState(env, channel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
