@@ -197,34 +197,47 @@ async function setupFounderArea(env, guildId) {
   const roles = await rolesRes.json();
   const founder = roles.find(r => ["fundador", "founder"].includes(r.name.toLowerCase()));
   if (!founder) throw new Error('Não encontrei o cargo "Fundador" ou "Founder". Crie esse cargo primeiro.');
+  const guildRes = await discord(env, `/guilds/${guildId}`);
+  if (!guildRes.ok) throw new Error("Não consegui identificar o dono do servidor.");
+  const guild = await guildRes.json();
+  const botRes = await discord(env, "/users/@me");
+  const bot = botRes.ok ? await botRes.json() : null;
   const channelsRes = await discord(env, `/guilds/${guildId}/channels`);
   if (!channelsRes.ok) throw new Error("Não consegui consultar as categorias e canais.");
   const channels = await channelsRes.json();
-  let category = channels.find(c => c.type === 4 && c.name.toLowerCase() === "fundador");
   const perms = [
     { id: guildId, type: 0, deny: "1024" },
-    { id: founder.id, type: 0, allow: "2147552256" }
+    { id: founder.id, type: 0, allow: "68608" },
+    { id: guild.owner_id, type: 1, allow: "68608" },
+    ...(bot?.id ? [{ id: bot.id, type: 1, allow: "68608" }] : [])
   ];
-  if (!category) {
-    const made = await discord(env, `/guilds/${guildId}/channels`, {
-      method: "POST",
-      body: JSON.stringify({ name: "Fundador", type: 4, permission_overwrites: perms })
-    });
-    if (!made.ok) throw new Error("Falha ao criar a categoria. Confira se o bot tem Gerenciar Canais.");
+  let category = channels.find(ch => ch.type === 4 && ch.name.toLowerCase() === "fundador");
+  if (category) {
+    const updated = await discord(env, `/channels/${category.id}`, { method: "PATCH", body: JSON.stringify({ permission_overwrites: perms }) });
+    if (!updated.ok) throw new Error("Encontrei a categoria Fundador, mas não consegui corrigir suas permissões.");
+    category = await updated.json();
+  } else {
+    const made = await discord(env, `/guilds/${guildId}/channels`, { method: "POST", body: JSON.stringify({ name: "Fundador", type: 4, permission_overwrites: perms }) });
+    if (!made.ok) throw new Error("Falha ao criar a categoria privada Fundador.");
     category = await made.json();
   }
-  let channel = channels.find(c => c.type === 0 && c.name === "comandos-fundador" && c.parent_id === category.id);
-  if (!channel) {
-    const made = await discord(env, `/guilds/${guildId}/channels`, {
-      method: "POST",
-      body: JSON.stringify({ name: "comandos-fundador", type: 0, parent_id: category.id, permission_overwrites: perms })
-    });
-    if (!made.ok) throw new Error("A categoria foi criada, mas não consegui criar o canal privado.");
-    channel = await made.json();
+  async function ensurePrivateTextChannel(name, topic) {
+    let channel = channels.find(ch => ch.type === 0 && ch.name === name && ch.parent_id === category.id);
+    if (channel) {
+      const updated = await discord(env, `/channels/${channel.id}`, { method: "PATCH", body: JSON.stringify({ permission_overwrites: perms, topic }) });
+      if (!updated.ok) throw new Error(`Não consegui corrigir as permissões de #${name}.`);
+      channel = await updated.json();
+    } else {
+      const made = await discord(env, `/guilds/${guildId}/channels`, { method: "POST", body: JSON.stringify({ name, type: 0, parent_id: category.id, topic, permission_overwrites: perms }) });
+      if (!made.ok) throw new Error(`Não consegui criar o canal privado #${name}.`);
+      channel = await made.json();
+    }
+    return channel;
   }
-  return { categoryId: category.id, channelId: channel.id, roleName: founder.name };
+  const commandChannel = await ensurePrivateTextChannel("comandos-fundador", "Comandos administrativos exclusivos do Fundador.");
+  const logChannel = await ensurePrivateTextChannel("logs-fundador", "Logs privados de auditoria, correções e falhas do CAIPORAH BOT.");
+  return { categoryId: category.id, channelId: commandChannel.id, logChannelId: logChannel.id, roleName: founder.name, ownerId: guild.owner_id };
 }
-
 async function founderCommand(interaction, env, command) {
   const guildId = interaction.guild_id;
   const userId = interaction.member?.user?.id;
@@ -252,7 +265,8 @@ async function founderCommand(interaction, env, command) {
         "`/fundador-ajuda` — mostra esta central.",
         "`/fundador-listar` — lista categorias e canais.",
         "`/fundador-cargos` — lista cargos e IDs.",
-        "`/fundador-canais` — resumo da estrutura de canais."
+        "`/fundador-canais` — resumo da estrutura de canais.",
+        "`/fundador-auditar` — audita e corrige permissões seguras, enviando relatório privado."
       ].join("\n")
     }] } });
   }
@@ -297,6 +311,108 @@ async function founderCommand(interaction, env, command) {
   })) } });
 }
 
+
+
+async function runFounderAudit(env, guildId, actorId) {
+  const findings = [];
+  const repairs = [];
+  const errors = [];
+  const [guildRes, rolesRes, channelsRes, botRes] = await Promise.all([
+    discord(env, `/guilds/${guildId}`),
+    discord(env, `/guilds/${guildId}/roles`),
+    discord(env, `/guilds/${guildId}/channels`),
+    discord(env, "/users/@me")
+  ]);
+  if (!guildRes.ok || !rolesRes.ok || !channelsRes.ok) throw new Error("Falha ao consultar servidor, cargos ou canais. Confira as permissões do bot.");
+  const guild = await guildRes.json();
+  const roles = await rolesRes.json();
+  const channels = await channelsRes.json();
+  const bot = botRes.ok ? await botRes.json() : null;
+  const roleByName = name => roles.find(r => r.name.toLowerCase() === name.toLowerCase());
+  const founder = roles.find(r => ["fundador","founder"].includes(r.name.toLowerCase()));
+  const staff = roleByName("Staff");
+  const member = roleByName("Membro");
+  const brabos = roleByName("Brabos RP");
+  for (const [label, role] of [["Fundador",founder],["Staff",staff],["Membro",member],["Brabos RP",brabos]]) {
+    if (!role) findings.push("Cargo obrigatório ausente: " + label);
+  }
+  if (bot && botRes.ok) {
+    const botMemberRes = await discord(env, `/guilds/${guildId}/members/${bot.id}`);
+    if (botMemberRes.ok) {
+      const botMember = await botMemberRes.json();
+      const botTop = roles.filter(r => (botMember.roles || []).includes(r.id)).sort((a,b) => b.position-a.position)[0];
+      if (botTop) {
+        for (const role of [brabos,member,staff]) if (role && role.position >= botTop.position) findings.push(`Hierarquia: cargo ${role.name} está no mesmo nível ou acima do cargo mais alto do bot.`);
+      }
+    } else findings.push("Não consegui conferir a posição do bot na hierarquia.");
+  }
+  const brabosCategory = channels.find(ch => ch.type === 4 && ch.name.toLowerCase() === "os brabos");
+  if (!brabosCategory) findings.push('Categoria "Os Brabos" não encontrada.');
+  else {
+    const children = channels.filter(ch => ch.parent_id === brabosCategory.id);
+    if (!children.length) findings.push('A categoria "Os Brabos" não possui canais.');
+    for (const [name, role] of [["Brabos RP",brabos],["Membro",member],["Staff",staff]]) {
+      if (role && !(brabosCategory.permission_overwrites || []).some(p => p.id === role.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`Permissão ausente na categoria Os Brabos para ${name}.`);
+    }
+    for (const ch of children) {
+      for (const [name, role] of [["Brabos RP",brabos],["Membro",member],["Staff",staff]]) {
+        if (role && !(ch.permission_overwrites || []).some(p => p.id === role.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`Permissão de visualização ausente em #${ch.name} para ${name}.`);
+      }
+    }
+    try { await createBrabosCategory(env, guildId); repairs.push('Permissões da categoria Os Brabos e dos canais bate-papo, midia-e-clipes e sala-dos-brabos sincronizadas para Brabos RP, Membro e Staff.'); }
+    catch (e) { errors.push("Correção Os Brabos: " + (e.message || String(e))); }
+  }
+  const expectedCommands = ["solicitar","criar-os-brabos","configurar-fundador","configurar-comunidade","configurar-verificacao-criadores","configurar-bunker","fundador-ajuda","fundador-listar","fundador-cargos","fundador-canais","fundador-auditar"];
+  const appId = env.DISCORD_APP_ID || "1522474925666074624";
+  const cmdRes = await discord(env, `/applications/${appId}/guilds/${guildId}/commands`);
+  if (cmdRes.ok) {
+    const commands = await cmdRes.json();
+    const names = new Set(commands.map(cmd => cmd.name));
+    for (const name of expectedCommands) if (!names.has(name)) findings.push("Comando não registrado: /" + name);
+    for (const cmd of commands) if (!expectedCommands.includes(cmd.name)) findings.push("Comando registrado sem correspondência na lista de auditoria: /" + cmd.name);
+  } else findings.push("Não consegui consultar os comandos registrados no Discord (HTTP " + cmdRes.status + ").");
+  const knownButtons = ["certification:open","creator:open","bunker:apply","approve:","reject:","creatorapprove:","creatorreject:","bunker:approve:","bunker:wait:","bunker:reject:"];
+  findings.push("Verificação estática de botões: " + knownButtons.length + " identificadores principais mapeados no código; o Discord não oferece uma listagem geral de botões já publicados.");
+  const review = channels.find(ch => ch.type === 0 && /certific/.test(ch.name.toLowerCase()) && /analise|an[aá]lise|staff|equipe/.test(ch.name.toLowerCase()));
+  if (!review) findings.push("Canal de revisão da certificação não identificado automaticamente pelo nome; conferir o destino da função findCertificationReviewChannel.");
+  const founderArea = await setupFounderArea(env, guildId).catch(e => { errors.push("Área de logs do Fundador: " + (e.message || String(e))); return null; });
+  if (founderArea) repairs.push("Área privada Fundador verificada; #comandos-fundador e #logs-fundador configurados.");
+  const uniqueFindings = [...new Set(findings)];
+  const status = errors.length ? "CONCLUÍDO COM PENDÊNCIAS" : uniqueFindings.length ? "AUDITORIA COM ALERTAS" : "SEM ALERTAS DETECTADOS";
+  const report = {
+    status, at: new Date().toISOString(), actorId,
+    totals: { roles: roles.length, channels: channels.filter(ch => ch.type !== 4).length, categories: channels.filter(ch => ch.type === 4).length, commandsChecked: expectedCommands.length, findings: uniqueFindings.length, repairs: repairs.length, errors: errors.length },
+    findings: uniqueFindings, repairs, errors
+  };
+  const logChannelId = founderArea?.logChannelId;
+  if (logChannelId) {
+    const chunks = [];
+    const lines = [
+      `**Status:** ${status}`,
+      `**Executado por:** <@${actorId}>`,
+      `**Resumo:** ${roles.length} cargos • ${report.totals.categories} categorias • ${report.totals.channels} canais • ${expectedCommands.length} comandos verificados`,
+      "",
+      "**PROBLEMAS ENCONTRADOS**",
+      ...(uniqueFindings.length ? uniqueFindings.map((x,i)=>`${i+1}. ${x}`) : ["Nenhum alerta nas verificações executadas."]),
+      "",
+      "**CORREÇÕES APLICADAS**",
+      ...(repairs.length ? repairs.map(x=>"• "+x) : ["Nenhuma correção automática aplicada."]),
+      "",
+      "**PENDÊNCIAS / ERROS**",
+      ...(errors.length ? errors.map(x=>"• "+x) : ["Nenhuma."]),
+      "",
+      "Observação: botões já publicados e permissões efetivas herdadas podem exigir conferência visual; a auditoria não apaga canais, cargos, mensagens ou dados."
+    ];
+    let part = "";
+    for (const line of lines) { if ((part + "\n" + line).length > 1850) { chunks.push(part); part = ""; } part += (part ? "\n" : "") + line; }
+    if (part) chunks.push(part);
+    for (let i=0;i<chunks.length;i++) {
+      const sent = await discord(env, `/channels/${logChannelId}/messages`, { method:"POST", body:JSON.stringify({content: (i===0 ? "🛡️ **CAIPORAH • LOG DE AUDITORIA**\n" : "") + chunks[i]}) });
+      if (!sent.ok) errors.push("Falha ao enviar relatório para #logs-fundador (HTTP " + sent.status + ").");
+    }
+  }
+  return report;
+}
 
 function normalizeName(value) {
   return (value || "").toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "").replace(/[^a-z0-9]/g, "");
@@ -635,8 +751,26 @@ async function handleInteraction(interaction, env) {
     }
   }
 
-  if (interaction.type === 2 && ["fundador-ajuda", "fundador-listar", "fundador-cargos", "fundador-canais"].includes(interaction.data.name)) {
-    try { return await founderCommand(interaction, env, interaction.data.name); }
+  if (interaction.type === 2 && ["fundador-ajuda", "fundador-listar", "fundador-cargos", "fundador-canais", "fundador-auditar"].includes(interaction.data.name)) {
+    try {
+        if (interaction.data.name === "fundador-auditar") {
+          const guildId = interaction.guild_id;
+          const userId = interaction.member?.user?.id;
+          if (guildId !== "1579525325849763842" || !userId || !(await isFounderOrOwner(env, guildId, userId))) {
+            return json({ type: 4, data: { content: "Este comando é exclusivo do Fundador.", flags: 64 } });
+          }
+          if (!(await inFounderCommandsChannel(env, guildId, interaction.channel_id))) {
+            return json({ type: 4, data: { content: "Use /fundador-auditar dentro de #comandos-fundador.", flags: 64 } });
+          }
+          const report = await runFounderAudit(env, guildId, userId);
+          return json({ type: 4, data: { flags: 64, embeds: [{
+            title: "🛡️ Auditoria do CAIPORAH concluída",
+            color: report.errors.length ? 0xEF4444 : report.findings.length ? 0xEAB308 : 0x22C55E,
+            description: `**Status:** ${report.status}\n**Cargos:** ${report.totals.roles} • **Categorias:** ${report.totals.categories} • **Canais:** ${report.totals.channels}\n**Alertas:** ${report.totals.findings} • **Correções:** ${report.totals.repairs} • **Erros:** ${report.totals.errors}\n\nRelatório detalhado enviado para <#${(await setupFounderArea(env, guildId)).logChannelId}>.`
+          }] } });
+        }
+        return await founderCommand(interaction, env, interaction.data.name);
+      }
     catch (error) { return json({ type: 4, data: { content: error.message || "Erro ao executar comando.", flags: 64 } }); }
   }
 
