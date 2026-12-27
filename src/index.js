@@ -417,7 +417,7 @@ async function setupCommunity(env, guildId) {
   const publicAccess = [{ id: guildId, type: 0, allow: "68608" }, { id: memberRole.id, type: 0, allow: "68608" }, { id: staffRole.id, type: 0, allow: "68608" }];
   let pAccess = await discord(env, "/channels/" + accessCategory.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: publicAccess }) });
   if (!pAccess.ok) throw new Error('Não consegui liberar "ACESSO BRABOS RP" para novos membros.');
-  let certificationChannel = channels.find(c => c.type === 0 && c.parent_id === accessCategory.id && normalizeName(c.name).includes("solicitarcertificacao"));
+  let certificationChannel = channels.find(c => c.type === 0 && c.parent_id === accessCategory.id && ["solicitarcertificacao", "pedircertificacao"].includes(normalizeName(c.name)));
   if (!certificationChannel) {
     const made = await discord(env, "/guilds/" + guildId + "/channels", { method: "POST", body: JSON.stringify({ name: "📝┃pedir-certificacao", type: 0, parent_id: accessCategory.id, permission_overwrites: publicAccess, topic: "Solicite sua certificação para liberar a categoria Brabos RP." }) });
     if (!made.ok) throw new Error('Não consegui criar "Pedir certificação".');
@@ -444,7 +444,7 @@ async function setupCommunity(env, guildId) {
   }
   const access = cat("ACESSO BRABOS RP");
   if (access) {
-    const d = channels.filter(c => c.parent_id === access.id && c.type === 0 && normalizeName(c.name) === "solicitarcertificacao").sort((a,b) => a.position-b.position);
+    const d = channels.filter(c => c.parent_id === access.id && c.type === 0 && ["solicitarcertificacao", "pedircertificacao"].includes(normalizeName(c.name))).sort((a,b) => a.position-b.position);
     if (d.length > 1) await discord(env, "/channels/" + d[1].id, { method: "PATCH", body: JSON.stringify({ name: "ajuda-certificacao" }) });
   }
   // Não renomear categorias Games: ela deve permanecer disponível como categoria própria.
@@ -481,20 +481,22 @@ async function setupCommunity(env, guildId) {
       if (sent.ok) introCount++;
       if (introCount >= batchLimit) { hasMore = true; break; }
     }
-    if (normalizeName(ch.name) === "solicitarcertificacao" && ch.parent_id) {
+    if (["solicitarcertificacao", "pedircertificacao"].includes(normalizeName(ch.name)) && ch.parent_id) {
       const parent = channels.find(c => c.id === ch.parent_id);
       if (parent && normalizeName(parent.name) === "acessobrabosrp") panelChannel = ch;
     }
   }
-  if (!panelChannel) panelChannel = channels.find(ch => normalizeName(ch.name) === "solicitarcertificacao" && ch.parent_id && channels.some(p => p.id === ch.parent_id && normalizeName(p.name) === "acessobrabosrp")) || null;
+  if (!panelChannel) panelChannel = channels.find(ch => ["solicitarcertificacao", "pedircertificacao"].includes(normalizeName(ch.name)) && ch.parent_id && channels.some(p => p.id === ch.parent_id && normalizeName(p.name) === "acessobrabosrp")) || null;
   if (!panelChannel) {
     const access = channels.find(p => p.type === 4 && normalizeName(p.name) === "acessobrabosrp");
     if (!access) throw new Error('Não encontrei a categoria "ACESSO BRABOS RP".');
-    const made = await discord(env, "/guilds/" + guildId + "/channels", { method: "POST", body: JSON.stringify({ name: "📝┃pedir-certificacao", type: 0, parent_id: access.id }) });
+    const made = await discord(env, "/guilds/" + guildId + "/channels", { method: "POST", body: JSON.stringify({ name: "📝┃solicitar-certificação", type: 0, parent_id: access.id }) });
     if (!made.ok) throw new Error('Não consegui criar o canal "Pedir certificação".');
     panelChannel = await made.json();
     channels.push(panelChannel);
   }
+  const panelPermissions = await discord(env, "/channels/" + panelChannel.id, { method: "PATCH", body: JSON.stringify({ parent_id: accessCategory.id, permission_overwrites: publicAccess }) });
+  if (!panelPermissions.ok) throw new Error('Não consegui liberar o canal "Solicitar certificação" para todos os membros.');
   const recent = await discord(env, "/channels/" + panelChannel.id + "/messages?limit=30");
   let hasPanel = false;
   if (recent.ok) {
