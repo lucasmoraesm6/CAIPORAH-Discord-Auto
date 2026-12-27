@@ -1064,6 +1064,35 @@ export default {
 
     try {
       const interaction = JSON.parse(body);
+      if (interaction.type === 2 && interaction.data?.name === "fundador-auditar") {
+        const accepted = json({ type: 5, data: { flags: 64 } });
+        ctx.waitUntil((async () => {
+          let payload;
+          try {
+            const guildId = interaction.guild_id;
+            const userId = interaction.member?.user?.id;
+            if (guildId !== "1579525325849763842" || !userId || !(await isFounderOrOwner(env, guildId, userId))) {
+              payload = { content: "Este comando é exclusivo do Fundador." };
+            } else if (!(await inFounderCommandsChannel(env, guildId, interaction.channel_id))) {
+              payload = { content: "Use /fundador-auditar dentro de #comandos-fundador." };
+            } else {
+              const report = await runFounderAudit(env, guildId, userId);
+              const area = await setupFounderArea(env, guildId);
+              payload = { embeds: [{
+                title: "🛡️ Auditoria do CAIPORAH concluída",
+                color: report.errors.length ? 0xEF4444 : report.findings.length ? 0xEAB308 : 0x22C55E,
+                description: "**Status:** " + report.status + "\\n**Cargos:** " + report.totals.roles + " • **Categorias:** " + report.totals.categories + " • **Canais:** " + report.totals.channels + "\\n**Alertas:** " + report.totals.findings + " • **Correções:** " + report.totals.repairs + " • **Erros:** " + report.totals.errors + "\\n\\nRelatório detalhado enviado para <#" + area.logChannelId + ">."
+              }] };
+            }
+          } catch (error) {
+            payload = { content: "A auditoria falhou: " + (error.message || String(error)) };
+          }
+          await fetch("https://discord.com/api/v10/webhooks/" + interaction.application_id + "/" + interaction.token + "/messages/@original", {
+            method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+          });
+        })());
+        return accepted;
+      }
       if (interaction.type === 2 && interaction.data?.name === "configurar-bunker") {
         const accepted = json({ type: 5, data: { flags: 64 } });
         ctx.waitUntil((async () => {
