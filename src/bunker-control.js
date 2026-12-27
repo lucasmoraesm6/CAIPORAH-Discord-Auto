@@ -66,7 +66,7 @@ async function loadState(env, channelId) {
     try {
       const first = stored[0].content.slice(MARK.length);
       let raw;
-      if (/^0\/\d+:/.test(first)) {
+      if (/^\d+\/\d+:/.test(first)) {
         const ordered = stored.map(m => {
           const match = m.content.slice(MARK.length).match(/^(\d+)\/(\d+):(.*)$/s);
           return match ? { index: Number(match[1]), chunk: match[3] } : null;
