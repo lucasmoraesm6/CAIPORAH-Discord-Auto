@@ -164,6 +164,29 @@ async function createBrabosCategory(env, guildId) {
       : await discord(env, `/guilds/${guildId}/channels`, { method: "POST", body: JSON.stringify({ ...spec, parent_id: category.id }) });
     if (!response.ok) throw new Error(`Não consegui configurar as permissões do canal ${spec.name}. Confira Gerenciar Canais.`);
   }
+
+  // Também libera a visualização nos demais canais já existentes dentro da categoria,
+  // sem apagar permissões de outros cargos ou usuários.
+  const canonicalNames = new Set(channelSpecs.map((item) => item.name));
+  for (const child of channels.filter((c) => c.parent_id === category.id && !canonicalNames.has(c.name.toLowerCase()))) {
+    const merged = (child.permission_overwrites || []).map((p) => ({ ...p }));
+    const ensureView = (id, type, allow) => {
+      let entry = merged.find((p) => p.id === id && p.type === type);
+      if (!entry) { entry = { id, type, allow: "0", deny: "0" }; merged.push(entry); }
+      entry.allow = (BigInt(entry.allow || "0") | 1024n | BigInt(allow || "0")).toString();
+      entry.deny = (BigInt(entry.deny || "0") & ~1024n).toString();
+    };
+    const everyone = merged.find((p) => p.id === guildId && p.type === 0);
+    if (everyone) {
+      everyone.deny = (BigInt(everyone.deny || "0") | 1024n).toString();
+      everyone.allow = (BigInt(everyone.allow || "0") & ~1024n).toString();
+    } else merged.push({ id: guildId, type: 0, allow: "0", deny: "1024" });
+    ensureView(memberRole.id, 0, child.type === 2 ? "1049600" : child.type === 0 ? "68608" : "0");
+    ensureView(staffRole.id, 0, child.type === 2 ? "1049600" : child.type === 0 ? "68608" : "0");
+    ensureView(brabosRole.id, 0, child.type === 2 ? "1049600" : child.type === 0 ? "68608" : "0");
+    const updated = await discord(env, `/channels/${child.id}`, { method: "PATCH", body: JSON.stringify({ permission_overwrites: merged }) });
+    if (!updated.ok) throw new Error(`Não consegui liberar o acesso ao canal existente ${child.name}.`);
+  }
   return category.id;
 }
 
@@ -892,6 +915,17 @@ async function handleInteraction(interaction, env) {
     }
 
     if (action === "approve") {
+      // Antes de concluir a certificação, garante que a categoria e todos os
+      // canais dentro dela concedam visualização ao cargo Brabos RP.
+      try {
+        await createBrabosCategory(env, guildId);
+      } catch (error) {
+        console.error("Falha ao preparar acesso à categoria Os Brabos", error);
+        return json({ type: 4, data: {
+          content: `Não foi possível liberar a categoria **Os Brabos**: ${error.message || "erro ao configurar canais"}. A aprovação não foi concluída; confira se o bot tem **Gerenciar Canais**.`,
+          flags: 64
+        } });
+      }
       let brabosRoleId;
       try {
         brabosRoleId = await getRoleIdByName(env, guildId, "Brabos RP");
