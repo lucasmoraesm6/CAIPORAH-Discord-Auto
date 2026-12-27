@@ -744,13 +744,39 @@ async function handleInteraction(interaction, env) {
     }
 
     if (action === "approve") {
+      let brabosRoleId;
+      try {
+        brabosRoleId = await getRoleIdByName(env, guildId, "Brabos RP");
+      } catch (error) {
+        return json({ type: 4, data: { content: error.message || 'Não encontrei o cargo "Brabos RP".', flags: 64 } });
+      }
+
       const roleResponse = await discord(
         env,
-        `/guilds/${guildId}/members/${targetUserId}/roles/${await getRoleIdByName(env, guildId, "Brabos RP")}`,
+        `/guilds/${guildId}/members/${targetUserId}/roles/${brabosRoleId}`,
         { method: "PUT" }
       );
       if (!roleResponse.ok) {
-        return json({ type: 4, data: { content: "Falha ao atribuir o cargo. Confira as permissões e a hierarquia do bot.", flags: 64 } });
+        const detail = await roleResponse.text();
+        console.error("Falha ao atribuir cargo Brabos RP", roleResponse.status, detail);
+        let reason = "O Discord recusou a atribuição.";
+        try {
+          const parsed = JSON.parse(detail);
+          if (parsed.message) reason = parsed.message;
+        } catch {}
+        return json({ type: 4, data: {
+          content: `Não consegui entregar o cargo **Brabos RP** (HTTP ${roleResponse.status}). ${reason} Confira se o bot tem **Gerenciar Cargos** e se o cargo dele está acima de **Brabos RP** na hierarquia.`,
+          flags: 64
+        } });
+      }
+
+      const verifyResponse = await discord(env, `/guilds/${guildId}/members/${targetUserId}`);
+      if (!verifyResponse.ok) {
+        return json({ type: 4, data: { content: "O Discord aceitou a operação, mas não consegui confirmar o cargo no perfil do membro. Verifique o servidor e tente novamente.", flags: 64 } });
+      }
+      const verifiedMember = await verifyResponse.json();
+      if (!(verifiedMember.roles || []).includes(brabosRoleId)) {
+        return json({ type: 4, data: { content: "A aprovação não foi concluída: o cargo **Brabos RP** não apareceu no perfil do membro após a tentativa. Confira a hierarquia do bot.", flags: 64 } });
       }
     }
 
