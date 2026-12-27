@@ -17,7 +17,8 @@ const commands = [
   { name: "fundador-ajuda", description: "Ver os comandos disponíveis na central do Fundador" },
   { name: "fundador-listar", description: "Listar todas as categorias e canais do servidor" },
   { name: "fundador-cargos", description: "Listar os cargos do servidor e seus IDs" },
-  { name: "fundador-canais", description: "Ver um resumo da estrutura de canais" }
+  { name: "fundador-canais", description: "Ver um resumo da estrutura de canais" },
+  { name: "fundador-auditar", description: "Auditar e corrigir problemas do servidor e enviar log privado ao Fundador" }
 ];
 
 const response = await fetch(
