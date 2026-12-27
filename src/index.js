@@ -366,6 +366,28 @@ async function setupCommunity(env, guildId) {
 
   let categories = channels.filter(c => c.type === 4).sort((a,b) => a.position-b.position);
   const cat = name => categories.find(c => normalizeName(c.name) === normalizeName(name));
+  // Garante as categorias públicas Comunidade e Games sem reaproveitar/renomear outras categorias.
+  for (const categoryName of ["COMUNIDADE", "GAMES"]) {
+    if (!cat(categoryName)) {
+      const made = await discord(env, "/guilds/" + guildId + "/channels", { method: "POST", body: JSON.stringify({ name: categoryName, type: 4 }) });
+      if (!made.ok) throw new Error("Não consegui criar a categoria " + categoryName + ".");
+      const created = await made.json();
+      channels.push(created);
+      categories.push(created);
+    }
+  }
+  const communityCategory = cat("COMUNIDADE");
+  const gamesCategory = cat("GAMES");
+  const communityNames = ["chatgeral", "apresentacoes", "midias", "videos", "clipes", "sugestoes", "enquetes"];
+  const gameNames = ["conversagamer", "divulgacaodejogos", "gtasamp", "outrosjogos"];
+  for (const ch of channels.filter(c => c.type === 0)) {
+    const n = normalizeName(ch.name);
+    const target = communityNames.some(x => n.includes(x)) ? communityCategory : gameNames.some(x => n.includes(x)) ? gamesCategory : null;
+    if (target && ch.parent_id !== target.id) {
+      const moved = await discord(env, "/channels/" + ch.id, { method: "PATCH", body: JSON.stringify({ parent_id: target.id }) });
+      if (!moved.ok) throw new Error("Não consegui organizar o canal #" + ch.name + ".");
+    }
+  }
 
   const rolesResponse = await discord(env, "/guilds/" + guildId + "/roles");
   if (!rolesResponse.ok) throw new Error("Não consegui consultar os cargos.");
@@ -425,8 +447,7 @@ async function setupCommunity(env, guildId) {
     const d = channels.filter(c => c.parent_id === access.id && c.type === 0 && normalizeName(c.name) === "solicitarcertificacao").sort((a,b) => a.position-b.position);
     if (d.length > 1) await discord(env, "/channels/" + d[1].id, { method: "PATCH", body: JSON.stringify({ name: "ajuda-certificacao" }) });
   }
-  const games = categories.filter(c => normalizeName(c.name) === "games");
-  if (games.length > 1) await discord(env, "/channels/" + games[1].id, { method: "PATCH", body: JSON.stringify({ name: "BRABOS RP • GERAL" }) });
+  // Não renomear categorias Games: ela deve permanecer disponível como categoria própria.
 
   res = await discord(env, "/guilds/" + guildId + "/channels");
   channels = await res.json();
