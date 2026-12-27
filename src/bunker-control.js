@@ -128,7 +128,7 @@ function panelPayload(state) {
   const controls = { type: 1, components: [
     ...Object.entries(CATALOG).map(([key]) => ({ type: 2, style: productions[key]?.paused ? 3 : 2, label: (productions[key]?.paused ? "Retomar " : "Pausar ") + (key === "estufa" ? "Estufa" : key === "insumos" ? "Insumos" : "Contrabando"), custom_id: "bctrl:toggle:" + key, disabled: !productions[key] || currentProgress(productions[key], now) >= 100 })),
     { type: 2, style: 1, label: "Nova encomenda", custom_id: "bctrl:order", emoji: { name: "📦" } },
-    { type: 2, style: 2, label: "Atualizar", custom_id: "bctrl:refresh", emoji: { name: "🔄" } }
+    { type: 2, style: 2, label: "Ajustar progresso", custom_id: "bctrl:adjust", emoji: { name: "📊" } }
   ]};
   return {
     embeds: [{ title: "🏭 CAIPORAH INDUSTRIES  |  BUNKER CONTROL CENTER", description: "Central de operações • produção setorizada e encomendas\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO GERAL DO BUNKER**  " + (active ? "🟢 EM OPERAÇÃO" : "⚫ PARADO"), color: active ? 0x8B5CF6 : 0x6B7280,
@@ -192,10 +192,9 @@ export async function handleBunkerControl(interaction, env) {
     input("sector", "Setor", "Estufa, Insumos das Facções ou Contrabando", 1, true, 40),
     input("orderproduct", "Produto solicitado", "Nome exato da mercadoria", 1, true, 80),
     input("orderquantity", "Quantidade", "Ex.: 20 unidades", 1, true, 40),
-    input("priority", "Prioridade", "Normal, Alta ou Urgente", 1, true, 20),
-    input("deadline", "Prazo (opcional)", "Ex.: Hoje às 22h", 1, false, 60)
+    input("priority", "Prioridade", "Normal, Alta ou Urgente", 1, true, 20)
   ]));
-  if (interaction.type === 3 && custom === "bctrl:adjust") return reply(modal("bctrl:submitadjust", "Ajustar progresso", [input("percent", "Nova porcentagem", "Digite um valor de 0 a 100", 1, true, 3)]));
+  if (interaction.type === 3 && custom === "bctrl:adjust") return reply(modal("bctrl:submitadjust", "Ajustar progresso", [input("sector", "Setor", "estufa, insumos ou contrabando", 1, true, 20), input("percent", "Nova porcentagem", "Digite um valor de 0 a 100", 1, true, 3)]));
   if (interaction.type === 3 && custom.startsWith("bctrl:toggle:")) {
     const sector = custom.split(":")[2], p = state.productions[sector];
     if (!p || currentProgress(p) >= 100) return reply({ type: 4, data: { content: "Não existe produção ativa para pausar ou retomar.", flags: 64 } });
@@ -230,11 +229,12 @@ export async function handleBunkerControl(interaction, env) {
   }
   if (interaction.type === 5 && custom === "bctrl:submitadjust") {
     const value = Number(getField(interaction.data, "percent"));
-    if (!Number.isFinite(value) || value < 0 || value > 100 || !state.production) return reply({ type: 4, data: { content: "Porcentagem inválida ou nenhuma produção cadastrada.", flags: 64 } });
-    const p = state.production; p.elapsedMs = p.durationMs * value / 100; p.startedAt = p.paused || value === 100 ? null : Date.now();
+    const sector = norm(getField(interaction.data, "sector"));
+    if (!["estufa", "insumos", "contrabando"].includes(sector) || !Number.isFinite(value) || value < 0 || value > 100 || !state.productions[sector]) return reply({ type: 4, data: { content: "Setor ou porcentagem inválida, ou não existe produção cadastrada nesse setor.", flags: 64 } });
+    const p = state.productions[sector]; p.elapsedMs = p.durationMs * value / 100; p.startedAt = p.paused || value === 100 ? null : Date.now();
     if (value === 100) { p.paused = true; state.history = [...(state.history || []), { product: p.product, result: "Concluída" }].slice(-20); }
     await saveState(env, channel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
-    return reply({ type: 4, data: { content: "📊 Progresso atualizado para **" + pct(value) + "%**.", flags: 64 } });
+    return reply({ type: 4, data: { content: "📊 Progresso de **" + CATALOG[sector].label + "** atualizado para **" + pct(value) + "%**.", flags: 64 } });
   }
   if (interaction.type === 5 && custom.startsWith("bctrl:submitorderstatus:")) {
     const id = custom.split(":")[2], status = norm(getField(interaction.data, "status"));
