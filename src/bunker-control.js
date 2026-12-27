@@ -72,6 +72,52 @@ async function findStateChannel(env, create = false) {
   if (!made.ok) throw new Error("Não consegui criar o canal privado de armazenamento do Bunker. Confira a permissão Gerenciar Canais do bot.");
   return made.json();
 }
+async function findLogChannel(env, create = false) {
+  const list = await getChannels(env);
+  let channel = list.find(c => c.type === 0 && norm(c.name) === "logsproducao");
+  if (channel || !create) return channel;
+  const category = list.find(c => c.type === 4 && norm(c.name) === "brabosrp");
+  if (!category) throw new Error('Não encontrei a categoria "Brabos RP" para criar os logs.');
+  const rolesRes = await api(env, "/guilds/" + GUILD + "/roles");
+  if (!rolesRes.ok) throw new Error("Não consegui consultar os cargos para proteger os logs.");
+  const roles = await rolesRes.json();
+  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores"].includes(norm(r.name)));
+  if (!staff.length) throw new Error("Não encontrei os cargos Staff/ADM para proteger os logs.");
+  const meRes = await api(env, "/users/@me");
+  const me = meRes.ok ? await meRes.json() : null;
+  const botId = me?.id || env.DISCORD_APP_ID;
+  const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "84992" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
+  const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({
+    name: "📋・logs-producao", type: 0, parent_id: category.id,
+    topic: "Registro permanente e organizado das atividades do Bunker: produções, pausas, conclusões e encomendas.",
+    permission_overwrites: overwrites
+  }) });
+  if (!made.ok) throw new Error("Não consegui criar #logs-producao. Confira a permissão Gerenciar Canais do bot.");
+  return made.json();
+}
+async function writeBunkerLog(env, logChannelId, { event, sector, product, quantity, duration, actor, details, result }) {
+  if (!logChannelId) return false;
+  const now = Date.now();
+  const embed = {
+    title: event,
+    color: event.includes("CONCLU") || event.includes("ENTREG") ? 0x22C55E : event.includes("PAUS") ? 0xF59E0B : 0x8B5CF6,
+    fields: [
+      ...(sector ? [{ name: "🏭 Setor", value: String(sector).slice(0, 1024), inline: true }] : []),
+      ...(product ? [{ name: "📦 Produto", value: String(product).slice(0, 1024), inline: true }] : []),
+      ...(quantity ? [{ name: "🔢 Quantidade", value: String(quantity).slice(0, 1024), inline: true }] : []),
+      ...(duration ? [{ name: "⏱️ Duração", value: String(duration).slice(0, 1024), inline: true }] : []),
+      ...(actor ? [{ name: "👤 Responsável", value: "<@" + actor + ">", inline: true }] : []),
+      ...(details ? [{ name: "📝 Detalhes", value: String(details).slice(0, 1024), inline: false }] : []),
+      ...(result ? [{ name: "📌 Resultado", value: String(result).slice(0, 1024), inline: false }] : []),
+      { name: "📅 Data e horário", value: formatStartedAt(now), inline: false }
+    ],
+    footer: { text: "CAIPORAH INDUSTRIES • BUNKER AUDIT LOG" },
+    timestamp: new Date(now).toISOString()
+  };
+  const r = await api(env, "/channels/" + logChannelId + "/messages", { method: "POST", body: JSON.stringify({ embeds: [embed] }) });
+  if (!r.ok) console.error("Bunker log write failed:", await r.text());
+  return r.ok;
+}
 async function messages(env, channelId) {
   const r = await api(env, "/channels/" + channelId + "/messages?limit=100");
   if (!r.ok) throw new Error("Não consegui ler as mensagens do painel.");
@@ -200,6 +246,7 @@ async function styleAndReorderChannels(env, channel, stateChannel) {
 export async function configureBunkerControl(env) {
   const channel = await findControlChannel(env, true);
   const stateChannel = await findStateChannel(env, true);
+  const logChannel = await findLogChannel(env, true);
   await styleAndReorderChannels(env, channel, stateChannel);
   const oldLoaded = await loadState(env, channel.id);
   const storedLoaded = await loadState(env, stateChannel.id);
@@ -208,14 +255,14 @@ export async function configureBunkerControl(env) {
   for (const oldId of oldLoaded.stateMessageIds) await api(env, "/channels/" + channel.id + "/messages/" + oldId, { method: "DELETE" });
   const panel = oldLoaded.list.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PANEL_MARK)));
   const panelId = await publishPanel(env, channel.id, loaded.state, panel?.id);
-  return { channelId: channel.id, panelId, stateId, stateChannelId: stateChannel.id };
+  return { channelId: channel.id, panelId, stateId, stateChannelId: stateChannel.id, logChannelId: logChannel.id };
 }
 export async function handleBunkerControl(interaction, env) {
   const custom = interaction.data?.custom_id || "", command = interaction.data?.name;
   if (interaction.type === 2 && command === "configurar-bunker-control") {
     const actor = interaction.member?.user?.id;
     if (interaction.guild_id !== GUILD || !actor || !(await staffAllowed(env, actor))) return reply({ type: 4, data: { content: "Somente a Staff pode configurar o Bunker Control Center.", flags: 64 } });
-    try { const ids = await configureBunkerControl(env); return reply({ type: 4, data: { content: "🏭 **Bunker Control Center configurado!**\nCanal privado: <#" + ids.channelId + ">\nPainel criado/atualizado e dados salvos. 💜", flags: 64 } }); }
+    try { const ids = await configureBunkerControl(env); return reply({ type: 4, data: { content: "🏭 **Bunker Control Center configurado!**\nCanal privado: <#" + ids.channelId + ">\nLogs permanentes: <#" + ids.logChannelId + ">\nPainel criado/atualizado e dados salvos. 💜", flags: 64 } }); }
     catch (e) { return reply({ type: 4, data: { content: e.message || "Falha ao configurar o painel.", flags: 64 } }); }
   }
   if (!custom.startsWith("bctrl:")) return null;
@@ -225,6 +272,7 @@ export async function handleBunkerControl(interaction, env) {
   if (!channel || interaction.channel_id !== channel.id) return reply({ type: 4, data: { content: "Use os controles dentro de #controle-bunker.", flags: 64 } });
   const stateChannel = await findStateChannel(env, false);
   if (!stateChannel) return reply({ type: 4, data: { content: "Armazenamento interno do Bunker não configurado. Execute /configurar-bunker-control.", flags: 64 } });
+  const logChannel = await findLogChannel(env, false);
   const loaded = await loadState(env, stateChannel.id), state = loaded.state;
   const panelLoaded = await loadState(env, channel.id);
   const panel = panelLoaded.list.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PANEL_MARK))), panelId = panel?.id;
@@ -252,6 +300,7 @@ export async function handleBunkerControl(interaction, env) {
     if (p.paused) { p.paused = false; p.startedAt = Date.now(); }
     else { p.elapsedMs = (p.elapsedMs || 0) + Math.max(0, Date.now() - (p.startedAt || Date.now())); p.startedAt = null; p.paused = true; }
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds);
+    await writeBunkerLog(env, logChannel?.id, { event: p.paused ? "⏸️ PRODUÇÃO PAUSADA" : "▶️ PRODUÇÃO RETOMADA", sector: CATALOG[sector].label, product: p.product, quantity: p.quantity, actor, details: "Ação registrada pelo painel de controle." });
     return reply({ type: 7, data: panelPayload(state) });
   }
   if (interaction.type === 3 && custom === "bctrl:refresh") return reply({ type: 7, data: panelPayload(state) });
@@ -270,6 +319,7 @@ export async function handleBunkerControl(interaction, env) {
     if (state.productions[sector] && currentProgress(state.productions[sector]) < 100) state.history = [...(state.history || []), { product: state.productions[sector].product, result: "Substituída antes da conclusão" }].slice(-20);
     state.productions[sector] = { sector, product, durationMs: duration * 60000, durationHours: hours, durationMinutes: minutes, quantity: getField(interaction.data, "quantity"), notes: getField(interaction.data, "notes"), elapsedMs: 0, startedAt: Date.now(), paused: false, createdAt: Date.now() };
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
+    await writeBunkerLog(env, logChannel?.id, { event: "🟢 PRODUÇÃO INICIADA", sector: CATALOG[sector].label, product, quantity: state.productions[sector].quantity, duration: hours + "h " + minutes + "min", actor, details: getField(interaction.data, "notes") || "Sem observações." });
     return reply({ type: 4, data: { content: "🟢 Produção iniciada: **" + esc(state.productions[sector].product) + "**. Duração: **" + hours + "h " + minutes + "min**. Início: **" + formatStartedAt(state.productions[sector].createdAt) + "**. O progresso será calculado automaticamente.", flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitorder") {
@@ -278,6 +328,7 @@ export async function handleBunkerControl(interaction, env) {
     const id = "B" + String(state.nextOrder || 1).padStart(3, "0"); state.nextOrder = (state.nextOrder || 1) + 1;
     state.orders.push({ id, customer: getField(interaction.data, "customer"), sector: getField(interaction.data, "sector"), product: getField(interaction.data, "orderproduct"), quantity: getField(interaction.data, "orderquantity"), priority: getField(interaction.data, "priority") || "Normal", deadline: getField(interaction.data, "deadline"), status: "aguardando", createdAt: Date.now() });
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
+    await writeBunkerLog(env, logChannel?.id, { event: "📦 ENCOMENDA REGISTRADA", sector: getField(interaction.data, "sector"), product: getField(interaction.data, "orderproduct"), quantity: getField(interaction.data, "orderquantity"), actor, details: "Pedido " + id + " • Cliente: " + getField(interaction.data, "customer") + " • Prioridade: " + getField(interaction.data, "priority") });
     return reply({ type: 4, data: { content: "📦 Encomenda **" + id + "** registrada com sucesso!", flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitadjust") {
@@ -287,6 +338,7 @@ export async function handleBunkerControl(interaction, env) {
     const p = state.productions[sector]; p.elapsedMs = p.durationMs * value / 100; p.startedAt = p.paused || value === 100 ? null : Date.now();
     if (value === 100) { p.paused = true; state.history = [...(state.history || []), { product: p.product, result: "Concluída" }].slice(-20); }
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
+    await writeBunkerLog(env, logChannel?.id, { event: value === 100 ? "✅ PRODUÇÃO CONCLUÍDA MANUALMENTE" : "📊 PROGRESSO AJUSTADO", sector: CATALOG[sector].label, product: p.product, quantity: p.quantity, actor, details: "Progresso definido para " + pct(value) + "%." });
     return reply({ type: 4, data: { content: "📊 Progresso de **" + CATALOG[sector].label + "** atualizado para **" + pct(value) + "%**.", flags: 64 } });
   }
   if (interaction.type === 5 && custom.startsWith("bctrl:submitorderstatus:")) {
@@ -297,6 +349,7 @@ export async function handleBunkerControl(interaction, env) {
     if (!order) return reply({ type: 4, data: { content: "Encomenda não encontrada.", flags: 64 } });
     order.status = ({ emproducao: "em_producao" })[status] || status; order.updatedAt = Date.now();
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
+    await writeBunkerLog(env, logChannel?.id, { event: "📦 STATUS DA ENCOMENDA ATUALIZADO", sector: order.sector, product: order.product, quantity: order.quantity, actor, details: "Pedido " + id + " • Cliente: " + order.customer, result: statusLabel(order.status) });
     return reply({ type: 4, data: { content: "Encomenda **" + id + "** atualizada: **" + statusLabel(order.status) + "**.", flags: 64 } });
   }
   return null;
@@ -307,11 +360,13 @@ export async function refreshBunkerControl(env) {
     if (!channel) return { skipped: true };
     const stateChannel = await findStateChannel(env, false);
     if (!stateChannel) return { skipped: true, reason: "Armazenamento interno ainda não configurado." };
+    const logChannel = await findLogChannel(env, false);
     const loaded = await loadState(env, stateChannel.id), productions = loaded.state.productions || {};
     let changed = false;
     for (const p of Object.values(productions)) if (p && !p.paused && currentProgress(p) >= 100) {
       p.elapsedMs = p.durationMs; p.startedAt = null; p.paused = true; changed = true;
       loaded.state.history = [...(loaded.state.history || []), { product: p.product, result: "Concluída automaticamente" }].slice(-20);
+      await writeBunkerLog(env, logChannel?.id, { event: "✅ PRODUÇÃO CONCLUÍDA", sector: CATALOG[p.sector]?.label || p.sector, product: p.product, quantity: p.quantity, duration: (p.durationHours || 0) + "h " + (p.durationMinutes || 0) + "min", details: "Produção finalizada automaticamente pelo cronômetro.", result: "Concluída" });
     }
     if (changed) await saveState(env, stateChannel.id, loaded.state, loaded.stateMessageIds);
     const panelMessages = await messages(env, channel.id);
