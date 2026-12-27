@@ -681,6 +681,39 @@ async function findCertificationReviewChannel(env, guildId) {
   return channel.id;
 }
 
+async function findCertificationStatusChannel(env, guildId) {
+  const response = await discord(env, `/guilds/${guildId}/channels`);
+  if (!response.ok) throw new Error("Não consegui localizar o canal Status da Certificação.");
+  const channels = await response.json();
+  const channel = channels.find(c => c.type === 0 && normalizeName(c.name) === "statusdacertificacao");
+  if (!channel) throw new Error('Canal "#status-da-certificacao" não encontrado.');
+  return channel.id;
+}
+
+async function publishCertificationStatus(env, guildId, targetUserId, actorId, approved) {
+  const channelId = await findCertificationStatusChannel(env, guildId);
+  const response = await discord(env, `/channels/${channelId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({
+      content: `<@${targetUserId}>`,
+      embeds: [{
+        title: approved ? "✅ CERTIFICAÇÃO APROVADA • BRABOS RP" : "❌ CERTIFICAÇÃO REPROVADA • BRABOS RP",
+        description: approved
+          ? `Parabéns! <@${targetUserId}>, sua certificação no **Brabos RP** foi **aprovada**. O cargo **Brabos RP** foi liberado e você já pode acessar a categoria correspondente. 💜`
+          : `<@${targetUserId}>, sua solicitação de certificação no **Brabos RP** foi **reprovada** pela equipe. Para mais informações, procure a Staff.`,
+        color: approved ? 0x22C55E : 0xEF4444,
+        fields: [{ name: "Analisado por", value: `<@${actorId}>` }],
+        footer: { text: "CAIPORAH • STATUS DA CERTIFICAÇÃO" },
+        timestamp: new Date().toISOString()
+      }]
+    })
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Não consegui publicar o resultado em #status-da-certificacao (HTTP ${response.status}): ${detail.slice(0, 180)}`);
+  }
+}
+
 function creatorModalResponse(){return {type:9,data:{custom_id:"creator_verification_request",title:"Verificação CAIPORAH",components:[{type:18,label:"Nome artístico",component:{type:4,custom_id:"creator_name",style:1,min_length:2,max_length:50,required:true}},{type:18,label:"Plataforma",component:{type:4,custom_id:"creator_platform",style:1,min_length:2,max_length:40,required:true}},{type:18,label:"Link do canal",component:{type:4,custom_id:"creator_link",style:1,min_length:8,max_length:100,required:true}},{type:18,label:"Tipo de conteúdo",component:{type:4,custom_id:"creator_content",style:2,min_length:3,max_length:90,required:true}},{type:18,label:"Por que merece o selo?",component:{type:4,custom_id:"creator_reason",style:2,min_length:10,max_length:300,required:true}}]}}}
 async function setupCreatorVerification(env,guildId){
  const rr=await discord(env,"/guilds/"+guildId+"/roles"),cr=await discord(env,"/guilds/"+guildId+"/channels");
@@ -960,6 +993,16 @@ async function handleInteraction(interaction, env) {
       if (!(verifiedMember.roles || []).includes(brabosRoleId)) {
         return json({ type: 4, data: { content: "A aprovação não foi concluída: o cargo **Brabos RP** não apareceu no perfil do membro após a tentativa. Confira a hierarquia do bot.", flags: 64 } });
       }
+    }
+
+    try {
+      await publishCertificationStatus(env, guildId, targetUserId, actorId, action === "approve");
+    } catch (error) {
+      console.error("Falha ao publicar status da certificação", error);
+      return json({ type: 4, data: {
+        content: `Resultado processado, mas não consegui avisar o membro em #status-da-certificacao: ${error.message || String(error)}. Confira se o bot pode ver o canal e enviar mensagens.`,
+        flags: 64
+      } });
     }
 
     const label = action === "approve" ? "Aprovada" : "Rejeitada";
