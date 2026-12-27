@@ -66,11 +66,16 @@ function modalResponse() {
 }
 
 function getField(data, id) {
-  for (const row of data.components || []) {
-    const component = row.component || row;
-    if (component.custom_id === id) return component.value || "";
-  }
-  return "";
+  const find = (items) => {
+    for (const item of items || []) {
+      if (!item || typeof item !== "object") continue;
+      if (item.custom_id === id) return item.value || "";
+      const nested = find(item.components || (item.component ? [item.component] : []));
+      if (nested !== undefined) return nested;
+    }
+    return undefined;
+  };
+  return find(data.components) || "";
 }
 
 async function getRoleIdByName(env, guildId, roleName) {
@@ -780,6 +785,21 @@ async function reviewCreatorVerification(interaction,env,action,targetId){
 }
 
 async function handleInteraction(interaction, env) {
+  // Responder os componentes de verificação de criadores imediatamente,
+  // antes de qualquer rotina de outros módulos que possa atrasar a interação.
+  if (interaction.type === 3 && interaction.data?.custom_id === "creator:open") {
+    return json(creatorModalResponse());
+  }
+  if (interaction.type === 5 && interaction.data?.custom_id === "creator_verification_request") {
+    return await submitCreatorVerification(interaction, env);
+  }
+  if (interaction.type === 3 && (interaction.data?.custom_id || "").startsWith("creatorapprove:")) {
+    return await reviewCreatorVerification(interaction, env, "approve", interaction.data.custom_id.split(":")[1]);
+  }
+  if (interaction.type === 3 && (interaction.data?.custom_id || "").startsWith("creatorreject:")) {
+    return await reviewCreatorVerification(interaction, env, "reject", interaction.data.custom_id.split(":")[1]);
+  }
+
   const bunkerResponse = await handleBunker(interaction, env);
   if (bunkerResponse) return bunkerResponse;
   if (interaction.type === 1) return json({ type: 1 });
