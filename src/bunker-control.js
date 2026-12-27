@@ -73,10 +73,10 @@ async function loadState(env, channelId) {
         }).filter(Boolean).sort((x, y) => x.index - y.index);
         raw = ordered.map(x => x.chunk).join("");
       } else raw = first;
-      return { state: JSON.parse(raw), stateMessageIds: stored.slice().sort((a, b) => { const ai = parseInt(a.content.slice(MARK.length), 10) || 0; const bi = parseInt(b.content.slice(MARK.length), 10) || 0; return ai - bi; }).map(m => m.id), list };
+      return { state: migrateState(JSON.parse(raw)), stateMessageIds: stored.slice().sort((a, b) => { const ai = parseInt(a.content.slice(MARK.length), 10) || 0; const bi = parseInt(b.content.slice(MARK.length), 10) || 0; return ai - bi; }).map(m => m.id), list };
     } catch {}
   }
-  return { state: { production: null, orders: [], history: [], nextOrder: 1 }, stateMessageIds: [], list };
+  return { state: migrateState({ productions: {}, orders: [], history: [], nextOrder: 1 }), stateMessageIds: [], list };
 }
 async function saveState(env, channelId, state, stateMessageIds = []) {
   const raw = JSON.stringify(state), size = 1700, chunks = [];
@@ -94,46 +94,52 @@ async function saveState(env, channelId, state, stateMessageIds = []) {
   for (const extra of stateMessageIds.slice(chunks.length)) await api(env, "/channels/" + channelId + "/messages/" + extra, { method: "DELETE" });
   return ids;
 }
+const CATALOG = {
+  estufa: { label: "ESTUFA", emoji: "🌱", products: ["Cogumelo Gourmet", "Morango Hidropônico", "Erva", "Orquídea", "Café Especial", "Muda Rara"] },
+  insumos: { label: "GALPÃO • INSUMOS DAS FACÇÕES", emoji: "🏭", products: ["Chapa de Aço", "Latão", "Kit de Gatilho", "Pólvora", "Cano Usinado", "Disco de Corte", "Eletrônicos", "Gás do Maçarico"] },
+  contrabando: { label: "GALPÃO • CONTRABANDO", emoji: "📦", products: ["Cigarro de Contrabando", "Muamba Eletrônica", "Réplicas de Grife", "Whisky Batizado", "Celulares", "Relógios"] }
+};
+function migrateState(state) {
+  state.orders ||= []; state.history ||= []; state.nextOrder ||= 1; state.productions ||= {};
+  if (state.production && !state.productions.insumos) state.productions.insumos = state.production;
+  delete state.production;
+  for (const key of Object.keys(CATALOG)) if (!(key in state.productions)) state.productions[key] = null;
+  return state;
+}
+function productionCard(key, prod, now) {
+  const meta = CATALOG[key], percent = currentProgress(prod, now);
+  const active = !!prod && !prod.paused && percent < 100;
+  if (!prod) return { name: meta.emoji + " " + meta.label, value: "⚫ **PARADO**\nNenhuma mercadoria selecionada. Use o seletor abaixo para iniciar.", inline: false };
+  return { name: meta.emoji + " " + meta.label, value: "**Mercadoria:** " + esc(prod.product) + "\n**Status:** " + (active ? "🟢 ATIVO" : percent >= 100 ? "✅ CONCLUÍDO" : "🟡 PAUSADO") + "\n**Quantidade:** " + esc(prod.quantity || "Não informada") + "\n**Progresso:** **" + percent + "%**\n" + progressBar(percent) + "\n**Tempo restante:** " + (percent >= 100 ? "Finalizado" : remaining(prod, now)), inline: false };
+}
 function statusLabel(status) { return ({ aguardando: "🕓 Aguardando", em_producao: "🔧 Em produção", pronto: "📬 Pronto", entregue: "✅ Entregue", cancelado: "❌ Cancelado" })[status] || status; }
 function panelPayload(state) {
-  const prod = state.production, now = Date.now(), percent = currentProgress(prod, now);
-  const active = !!prod && !prod.paused && percent < 100;
-  const productionStatus = !prod ? "SEM PRODUÇÃO" : percent >= 100 ? "CONCLUÍDA" : prod.paused ? "PAUSADA" : "ATIVA";
-  const color = active ? 0x8B5CF6 : prod && percent >= 100 ? 0x22C55E : 0x6B7280;
-  const productionText = !prod ? "Nenhum produto em fabricação no momento.\nUse **Iniciar produção** para cadastrar um novo ciclo." :
-    "**Produto:** " + esc(prod.product) + "\n**Quantidade:** " + esc(prod.quantity || "Não informada") +
-    "\n**Status:** " + (active ? "🟢 ATIVO" : prod.paused && percent < 100 ? "🟡 PAUSADO" : "✅ CONCLUÍDO") +
-    "\n**Progresso:** " + percent + "%\n" + progressBar(percent) +
-    "\n**Tempo restante:** " + (percent >= 100 ? "Finalizado" : remaining(prod, now)) +
-    (prod.notes ? "\n**Observações:** " + esc(prod.notes) : "");
-  const pending = (state.orders || []).filter(o => !["entregue", "cancelado"].includes(o.status)).slice(0, 8);
-  const orderText = pending.length ? pending.map(o => "**" + o.id + " • " + esc(o.product) + "**\nCliente: " + esc(o.customer) + " • Qtd: " + esc(o.quantity) + "\nStatus: " + statusLabel(o.status) + " • Prioridade: " + esc(o.priority) + (o.deadline ? " • Prazo: " + esc(o.deadline) : "")).join("\n\n") : "Nenhuma encomenda pendente.";
-  const waiting = (state.orders || []).filter(o => o.status === "aguardando").length;
-  const working = (state.orders || []).filter(o => o.status === "em_producao").length;
-  const completed = (state.orders || []).filter(o => o.status === "entregue").length;
-  const activeOrders = (state.orders || []).filter(o => !["entregue", "cancelado"].includes(o.status)).slice(0, 25);
+  migrateState(state);
+  const now = Date.now(), productions = state.productions;
+  const active = Object.values(productions).some(p => p && !p.paused && currentProgress(p, now) < 100);
+  const pending = state.orders.filter(o => !["entregue", "cancelado"].includes(o.status)).slice(0, 8);
+  const orderText = pending.length ? pending.map(o => "**" + o.id + " • " + esc(o.product) + "**\nSetor: " + esc(o.sector || "Não informado") + " • Cliente: " + esc(o.customer) + " • Qtd: " + esc(o.quantity) + "\nStatus: " + statusLabel(o.status) + " • Prioridade: " + esc(o.priority) + (o.deadline ? " • Prazo: " + esc(o.deadline) : "")).join("\n\n") : "Nenhuma encomenda pendente.";
+  const waiting = state.orders.filter(o => o.status === "aguardando").length;
+  const working = state.orders.filter(o => o.status === "em_producao").length;
+  const completed = state.orders.filter(o => o.status === "entregue").length;
+  const activeOrders = state.orders.filter(o => !["entregue", "cancelado"].includes(o.status)).slice(0, 25);
   const selectOptions = activeOrders.length ? activeOrders.map(o => ({ label: (o.id + " • " + o.product).slice(0, 100), value: o.id, description: (o.customer + " • " + statusLabel(o.status)).slice(0, 100) })) : [{ label: "Nenhuma encomenda cadastrada", value: "none" }];
+  const productRows = Object.entries(CATALOG).map(([key, meta]) => ({ type: 1, components: [{ type: 3, custom_id: "bctrl:product:" + key, placeholder: "Selecionar mercadoria • " + meta.label, min_values: 1, max_values: 1, options: meta.products.map((p, i) => ({ label: p, value: String(i), description: "Iniciar produção na área " + meta.label.slice(0, 80) })) }] }));
+  const controls = { type: 1, components: [
+    ...Object.entries(CATALOG).map(([key]) => ({ type: 2, style: productions[key]?.paused ? 3 : 2, label: (productions[key]?.paused ? "Retomar " : "Pausar ") + (key === "estufa" ? "Estufa" : key === "insumos" ? "Insumos" : "Contrabando"), custom_id: "bctrl:toggle:" + key, disabled: !productions[key] || currentProgress(productions[key], now) >= 100 })),
+    { type: 2, style: 1, label: "Nova encomenda", custom_id: "bctrl:order", emoji: { name: "📦" } },
+    { type: 2, style: 2, label: "Atualizar", custom_id: "bctrl:refresh", emoji: { name: "🔄" } }
+  ]};
   return {
-    embeds: [{ title: "🏭 CAIPORAH INDUSTRIES  |  BUNKER CONTROL CENTER", description: "Central de operações • gerenciamento de produção e encomendas\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO DO BUNKER**  " + (active ? "🟢 EM OPERAÇÃO" : prod?.paused && percent < 100 ? "🟡 PAUSADO" : "⚫ PARADO"), color,
+    embeds: [{ title: "🏭 CAIPORAH INDUSTRIES  |  BUNKER CONTROL CENTER", description: "Central de operações • produção setorizada e encomendas\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO GERAL DO BUNKER**  " + (active ? "🟢 EM OPERAÇÃO" : "⚫ PARADO"), color: active ? 0x8B5CF6 : 0x6B7280,
       fields: [
-        { name: "⚙️ PRODUÇÃO ATUAL", value: productionText, inline: false },
+        ...Object.keys(CATALOG).map(key => productionCard(key, productions[key], now)),
         { name: "📦 FILA DE ENCOMENDAS", value: orderText.slice(0, 1024), inline: false },
         { name: "📊 INDICADORES", value: "🕓 Aguardando: **" + waiting + "**\n🔧 Em produção: **" + working + "**\n✅ Entregues: **" + completed + "**", inline: true },
-        { name: "🗂️ HISTÓRICO", value: (state.history || []).slice(-3).reverse().map(h => "• " + esc(h.product) + " — " + esc(h.result)).join("\n").slice(0, 900) || "Sem registros ainda.", inline: true }
+        { name: "🗂️ HISTÓRICO", value: state.history.slice(-3).reverse().map(h => "• " + esc(h.product) + " — " + esc(h.result)).join("\n").slice(0, 900) || "Sem registros ainda.", inline: true }
       ], footer: { text: PANEL_MARK + " • Atualização automática a cada minuto" }, timestamp: new Date().toISOString()
     }],
-    components: [
-      { type: 1, components: [
-        { type: 2, style: 1, label: "Iniciar produção", custom_id: "bctrl:newprod", emoji: { name: "🏭" } },
-        { type: 2, style: 2, label: prod?.paused && percent < 100 ? "Retomar" : "Pausar", custom_id: "bctrl:toggle", disabled: !prod || percent >= 100, emoji: { name: prod?.paused ? "▶️" : "⏸️" } },
-        { type: 2, style: 2, label: "Ajustar progresso", custom_id: "bctrl:adjust", disabled: !prod || percent >= 100, emoji: { name: "📊" } }
-      ]},
-      { type: 1, components: [{ type: 3, custom_id: "bctrl:orderstatus", placeholder: "Gerenciar encomenda", min_values: 1, max_values: 1, disabled: !activeOrders.length, options: selectOptions }] },
-      { type: 1, components: [
-        { type: 2, style: 3, label: "Nova encomenda", custom_id: "bctrl:order", emoji: { name: "📦" } },
-        { type: 2, style: 2, label: "Atualizar painel", custom_id: "bctrl:refresh", emoji: { name: "🔄" } }
-      ]}
-    ]
+    components: [...productRows, controls, { type: 1, components: [{ type: 3, custom_id: "bctrl:orderstatus", placeholder: "Gerenciar encomenda", min_values: 1, max_values: 1, disabled: !activeOrders.length, options: selectOptions }] }]
   };
 }
 function input(id, label, placeholder, style = 1, required = true, max = 100) {
@@ -172,22 +178,26 @@ export async function handleBunkerControl(interaction, env) {
   if (!channel || interaction.channel_id !== channel.id) return reply({ type: 4, data: { content: "Use os controles dentro de #controle-bunker.", flags: 64 } });
   const loaded = await loadState(env, channel.id), state = loaded.state;
   const panel = loaded.list.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PANEL_MARK))), panelId = panel?.id;
-  if (interaction.type === 3 && custom === "bctrl:newprod") return reply(modal("bctrl:submitprod", "Iniciar produção", [
-    input("product", "Nome do produto", "Digite o produto que será fabricado", 1, true, 80),
+  if (interaction.type === 3 && custom.startsWith("bctrl:product:")) {
+    const sector = custom.split(":")[2], index = Number(interaction.data.values?.[0]), product = CATALOG[sector]?.products[index];
+    if (!product) return reply({ type: 4, data: { content: "Mercadoria inválida para este setor.", flags: 64 } });
+    return reply(modal("bctrl:submitprod:" + sector + ":" + index, "Iniciar • " + product.slice(0, 35), [
     input("duration", "Duração total em minutos", "Ex.: 120", 1, true, 8),
     input("quantity", "Quantidade", "Ex.: 50 unidades", 1, false, 40),
     input("notes", "Observações", "Detalhes opcionais", 2, false, 300)
   ]));
+  }
   if (interaction.type === 3 && custom === "bctrl:order") return reply(modal("bctrl:submitorder", "Registrar encomenda", [
     input("customer", "Cliente / responsável", "Nick ou identificação", 1, true, 80),
-    input("orderproduct", "Produto solicitado", "Nome do produto", 1, true, 80),
+    input("sector", "Setor", "Estufa, Insumos das Facções ou Contrabando", 1, true, 40),
+    input("orderproduct", "Produto solicitado", "Nome exato da mercadoria", 1, true, 80),
     input("orderquantity", "Quantidade", "Ex.: 20 unidades", 1, true, 40),
     input("priority", "Prioridade", "Normal, Alta ou Urgente", 1, true, 20),
     input("deadline", "Prazo (opcional)", "Ex.: Hoje às 22h", 1, false, 60)
   ]));
   if (interaction.type === 3 && custom === "bctrl:adjust") return reply(modal("bctrl:submitadjust", "Ajustar progresso", [input("percent", "Nova porcentagem", "Digite um valor de 0 a 100", 1, true, 3)]));
-  if (interaction.type === 3 && custom === "bctrl:toggle") {
-    const p = state.production;
+  if (interaction.type === 3 && custom.startsWith("bctrl:toggle:")) {
+    const sector = custom.split(":")[2], p = state.productions[sector];
     if (!p || currentProgress(p) >= 100) return reply({ type: 4, data: { content: "Não existe produção ativa para pausar ou retomar.", flags: 64 } });
     if (p.paused) { p.paused = false; p.startedAt = Date.now(); }
     else { p.elapsedMs = (p.elapsedMs || 0) + Math.max(0, Date.now() - (p.startedAt || Date.now())); p.startedAt = null; p.paused = true; }
@@ -200,19 +210,21 @@ export async function handleBunkerControl(interaction, env) {
     if (!order) return reply({ type: 4, data: { content: "Encomenda não encontrada.", flags: 64 } });
     return reply(modal("bctrl:submitorderstatus:" + order.id, "Atualizar " + order.id, [input("status", "Novo status", "aguardando, em_producao, pronto, entregue ou cancelado", 1, true, 20)]));
   }
-  if (interaction.type === 5 && custom === "bctrl:submitprod") {
+  if (interaction.type === 5 && custom.startsWith("bctrl:submitprod:")) {
+    const [, , sector, productIndex] = custom.split(":"), product = CATALOG[sector]?.products[Number(productIndex)];
+    if (!product) return reply({ type: 4, data: { content: "Mercadoria inválida. Selecione novamente no painel.", flags: 64 } });
     const duration = Number(getField(interaction.data, "duration"));
     if (!Number.isFinite(duration) || duration < 1 || duration > 10080) return reply({ type: 4, data: { content: "Informe uma duração entre 1 e 10080 minutos.", flags: 64 } });
-    if (state.production && currentProgress(state.production) < 100) state.history = [...(state.history || []), { product: state.production.product, result: "Substituída antes da conclusão" }].slice(-20);
-    state.production = { product: getField(interaction.data, "product"), durationMs: duration * 60000, quantity: getField(interaction.data, "quantity"), notes: getField(interaction.data, "notes"), elapsedMs: 0, startedAt: Date.now(), paused: false, createdAt: Date.now() };
+    if (state.productions[sector] && currentProgress(state.productions[sector]) < 100) state.history = [...(state.history || []), { product: state.productions[sector].product, result: "Substituída antes da conclusão" }].slice(-20);
+    state.productions[sector] = { sector, product, durationMs: duration * 60000, quantity: getField(interaction.data, "quantity"), notes: getField(interaction.data, "notes"), elapsedMs: 0, startedAt: Date.now(), paused: false, createdAt: Date.now() };
     await saveState(env, channel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
-    return reply({ type: 4, data: { content: "🟢 Produção iniciada: **" + esc(state.production.product) + "**. O progresso será calculado automaticamente e atualizado a cada minuto.", flags: 64 } });
+    return reply({ type: 4, data: { content: "🟢 Produção iniciada: **" + esc(state.productions[sector].product) + "**. O progresso será calculado automaticamente e atualizado a cada minuto.", flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitorder") {
     if (!state.orders) state.orders = [];
     if (state.orders.length >= 100) return reply({ type: 4, data: { content: "Limite de 100 encomendas no histórico. Arquive pedidos antigos antes de adicionar mais.", flags: 64 } });
     const id = "B" + String(state.nextOrder || 1).padStart(3, "0"); state.nextOrder = (state.nextOrder || 1) + 1;
-    state.orders.push({ id, customer: getField(interaction.data, "customer"), product: getField(interaction.data, "orderproduct"), quantity: getField(interaction.data, "orderquantity"), priority: getField(interaction.data, "priority") || "Normal", deadline: getField(interaction.data, "deadline"), status: "aguardando", createdAt: Date.now() });
+    state.orders.push({ id, customer: getField(interaction.data, "customer"), sector: getField(interaction.data, "sector"), product: getField(interaction.data, "orderproduct"), quantity: getField(interaction.data, "orderquantity"), priority: getField(interaction.data, "priority") || "Normal", deadline: getField(interaction.data, "deadline"), status: "aguardando", createdAt: Date.now() });
     await saveState(env, channel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
     return reply({ type: 4, data: { content: "📦 Encomenda **" + id + "** registrada com sucesso!", flags: 64 } });
   }
@@ -240,12 +252,13 @@ export async function refreshBunkerControl(env) {
   try {
     const channel = await findControlChannel(env, false);
     if (!channel) return { skipped: true };
-    const loaded = await loadState(env, channel.id), p = loaded.state.production;
-    if (p && !p.paused && currentProgress(p) >= 100) {
-      p.elapsedMs = p.durationMs; p.startedAt = null; p.paused = true;
+    const loaded = await loadState(env, channel.id), productions = loaded.state.productions || {};
+    let changed = false;
+    for (const p of Object.values(productions)) if (p && !p.paused && currentProgress(p) >= 100) {
+      p.elapsedMs = p.durationMs; p.startedAt = null; p.paused = true; changed = true;
       loaded.state.history = [...(loaded.state.history || []), { product: p.product, result: "Concluída automaticamente" }].slice(-20);
-      await saveState(env, channel.id, loaded.state, loaded.stateMessageIds);
     }
+    if (changed) await saveState(env, channel.id, loaded.state, loaded.stateMessageIds);
     const panel = loaded.list.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PANEL_MARK)));
     if (panel) await publishPanel(env, channel.id, loaded.state, panel.id);
     return { updated: !!panel };
