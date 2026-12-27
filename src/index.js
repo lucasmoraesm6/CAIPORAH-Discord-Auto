@@ -108,7 +108,7 @@ async function createBrabosCategory(env, guildId) {
     throw new Error('Preciso dos cargos "Membro", "Staff" e "Brabos RP" para configurar o acesso.');
   }
 
-  const categoryName = "Os Brabos";
+  const categoryName = "Brabos RP";
   const existing = await discord(env, `/guilds/${guildId}/channels`);
   if (!existing.ok) throw new Error("Não consegui consultar os canais.");
   const channels = await existing.json();
@@ -125,7 +125,7 @@ async function createBrabosCategory(env, guildId) {
       method: "PATCH",
       body: JSON.stringify({ permission_overwrites: overwrites })
     });
-    if (!updated.ok) throw new Error('Encontrei a categoria "Os Brabos", mas não consegui atualizar suas permissões. Confira Gerenciar Canais.');
+    if (!updated.ok) throw new Error('Encontrei a categoria "Brabos RP", mas não consegui atualizar suas permissões. Confira Gerenciar Canais.');
     category = await updated.json();
   } else {
     const created = await discord(env, `/guilds/${guildId}/channels`, {
@@ -369,21 +369,21 @@ async function runFounderAudit(env, guildId, actorId) {
       }
     } else findings.push("Não consegui conferir a posição do bot na hierarquia.");
   }
-  const brabosCategory = channels.find(ch => ch.type === 4 && ch.name.toLowerCase() === "os brabos");
-  if (!brabosCategory) findings.push('Categoria "Os Brabos" não encontrada.');
+  const brabosCategory = channels.find(ch => ch.type === 4 && ch.name.toLowerCase() === "Brabos RP");
+  if (!brabosCategory) findings.push('Categoria "Brabos RP" não encontrada.');
   else {
     const children = channels.filter(ch => ch.parent_id === brabosCategory.id);
-    if (!children.length) findings.push('A categoria "Os Brabos" não possui canais.');
+    if (!children.length) findings.push('A categoria "Brabos RP" não possui canais.');
     for (const [name, role] of [["Brabos RP",brabos],["Membro",member],["Staff",staff]]) {
-      if (role && !(brabosCategory.permission_overwrites || []).some(p => p.id === role.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`Permissão ausente na categoria Os Brabos para ${name}.`);
+      if (role && !(brabosCategory.permission_overwrites || []).some(p => p.id === role.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`Permissão ausente na categoria Brabos RP para ${name}.`);
     }
     for (const ch of children) {
       for (const [name, role] of [["Brabos RP",brabos],["Membro",member],["Staff",staff]]) {
         if (role && !(ch.permission_overwrites || []).some(p => p.id === role.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`Permissão de visualização ausente em #${ch.name} para ${name}.`);
       }
     }
-    try { await createBrabosCategory(env, guildId); repairs.push('Permissões da categoria Os Brabos e dos canais bate-papo, midia-e-clipes e sala-dos-brabos sincronizadas para Brabos RP, Membro e Staff.'); }
-    catch (e) { errors.push("Correção Os Brabos: " + (e.message || String(e))); }
+    try { await createBrabosCategory(env, guildId); repairs.push('Permissões da categoria Brabos RP e dos canais bate-papo, midia-e-clipes e sala-dos-brabos sincronizadas para Brabos RP, Membro e Staff.'); }
+    catch (e) { errors.push("Correção Brabos RP: " + (e.message || String(e))); }
   }
   const expectedCommands = ["solicitar","criar-os-brabos","configurar-fundador","configurar-comunidade","configurar-verificacao-criadores","configurar-bunker","fundador-ajuda","fundador-listar","fundador-cargos","fundador-canais","fundador-auditar"];
   const appId = env.DISCORD_APP_ID || "1522474925666074624";
@@ -805,7 +805,7 @@ async function handleInteraction(interaction, env) {
     }
     try {
       await createBrabosCategory(env, guildId);
-      return json({ type: 4, data: { content: 'Categoria **Os Brabos** criada/atualizada. O acesso agora é liberado para **Brabos RP**, **Membro** e **Staff**, inclusive nos canais internos. 💜', flags: 64 } });
+      return json({ type: 4, data: { content: 'Categoria **Brabos RP** criada/atualizada. O acesso agora é liberado para **Brabos RP**, **Membro** e **Staff**, inclusive nos canais internos. 💜', flags: 64 } });
     } catch (error) {
       return json({ type: 4, data: { content: error.message || "Não consegui criar a categoria.", flags: 64 } });
     }
@@ -920,9 +920,9 @@ async function handleInteraction(interaction, env) {
       try {
         await createBrabosCategory(env, guildId);
       } catch (error) {
-        console.error("Falha ao preparar acesso à categoria Os Brabos", error);
+        console.error("Falha ao preparar acesso à categoria Brabos RP", error);
         return json({ type: 4, data: {
-          content: `Não foi possível liberar a categoria **Os Brabos**: ${error.message || "erro ao configurar canais"}. A aprovação não foi concluída; confira se o bot tem **Gerenciar Canais**.`,
+          content: `Não foi possível liberar a categoria **Brabos RP**: ${error.message || "erro ao configurar canais"}. A aprovação não foi concluída; confira se o bot tem **Gerenciar Canais**.`,
           flags: 64
         } });
       }
