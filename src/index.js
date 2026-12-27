@@ -280,6 +280,25 @@ async function founderCommand(interaction, env, command) {
   const channels = await channelsRes.json();
   const roles = await rolesRes.json();
 
+  if (command === "fundador-excluir-categorias") {
+    const targets = ["1586855274390618193","1586856859053326508","1586856859992723456","1586856860819005653","1579910181092069406","1579907321549688902"];
+    const found = targets.map(id => channels.find(c => c.id === id && c.type === 4)).filter(Boolean);
+    const missing = targets.filter(id => !found.some(c => c.id === id));
+    const preview = found.map(cat => {
+      const children = channels.filter(c => c.parent_id === cat.id);
+      return `📁 **${cat.name}** — ${cat.id}\n` + (children.length ? children.map(ch => `  • ${ch.name} (${ch.id})`).join("\n") : "  • Sem canais");
+    });
+    if (!found.length) return json({ type: 4, data: { content: "Nenhuma das categorias informadas foi encontrada. IDs não encontrados: " + missing.join(", "), flags: 64 } });
+    return json({ type: 4, data: { flags: 64, embeds: [{
+      title: "⚠️ CONFIRMAR EXCLUSÃO DE CATEGORIAS",
+      color: 0xEF4444,
+      description: preview.join("\n\n").slice(0, 3900) + (missing.length ? "\n\n**IDs não encontrados:** " + missing.join(", ") : "") + "\n\nAo confirmar, todos os canais dentro dessas categorias também serão excluídos. Esta ação é permanente."
+    }], components: [{ type: 1, components: [
+      { type: 2, style: 4, label: "Excluir categorias e canais", custom_id: "founder:delete-categories:confirm" },
+      { type: 2, style: 2, label: "Cancelar", custom_id: "founder:delete-categories:cancel" }
+    ]}] } });
+  }
+
   if (command === "fundador-ajuda") {
     return json({ type: 4, data: { flags: 64, embeds: [{
       title: "CAIPORAH • Central do Fundador",
@@ -807,7 +826,7 @@ async function handleInteraction(interaction, env) {
     }
   }
 
-  if (interaction.type === 2 && ["fundador-ajuda", "fundador-listar", "fundador-cargos", "fundador-canais", "fundador-auditar"].includes(interaction.data.name)) {
+  if (interaction.type === 2 && ["fundador-ajuda", "fundador-listar", "fundador-cargos", "fundador-canais", "fundador-auditar", "fundador-excluir-categorias"].includes(interaction.data.name)) {
     try {
         if (interaction.data.name === "fundador-auditar") {
           const guildId = interaction.guild_id;
@@ -846,6 +865,43 @@ async function handleInteraction(interaction, env) {
 
   if (interaction.type === 2 && interaction.data.name === "solicitar") {
     return json(modalResponse());
+  }
+
+  if (interaction.type === 3 && interaction.data.custom_id.startsWith("founder:delete-categories:")) {
+    const guildId = interaction.guild_id;
+    const actorId = interaction.member?.user?.id;
+    if (guildId !== "1579525325849763842" || !actorId || !(await isFounderOrOwner(env, guildId, actorId)) || !(await inFounderCommandsChannel(env, guildId, interaction.channel_id))) {
+      return json({ type: 4, data: { content: "Ação exclusiva do Fundador em #comandos-fundador.", flags: 64 } });
+    }
+    if (interaction.data.custom_id.endsWith(":cancel")) {
+      return json({ type: 7, data: { content: "Exclusão cancelada.", embeds: [], components: [] } });
+    }
+    const targets = ["1586855274390618193","1586856859053326508","1586856859992723456","1586856860819005653","1579910181092069406","1579907321549688902"];
+    const listRes = await discord(env, `/guilds/${guildId}/channels`);
+    if (!listRes.ok) return json({ type: 4, data: { content: "Falha ao consultar categorias. Nada foi excluído.", flags: 64 } });
+    const current = await listRes.json();
+    const categories = targets.map(id => current.find(c => c.id === id && c.type === 4)).filter(Boolean);
+    const deleted = [], errors = [];
+    for (const cat of categories) {
+      const children = current.filter(c => c.parent_id === cat.id);
+      for (const child of children) {
+        const del = await discord(env, `/channels/${child.id}`, { method: "DELETE" });
+        if (del.ok || del.status === 204) deleted.push(child.name + " (" + child.id + ")");
+        else errors.push(child.name + " (" + child.id + ") HTTP " + del.status);
+      }
+      if (children.every(ch => deleted.some(x => x.endsWith("(" + ch.id + ")")))) {
+        const delCat = await discord(env, `/channels/${cat.id}`, { method: "DELETE" });
+        if (delCat.ok || delCat.status === 204) deleted.push("Categoria " + cat.name + " (" + cat.id + ")");
+        else errors.push("Categoria " + cat.name + " HTTP " + delCat.status);
+      } else errors.push("Categoria " + cat.name + " mantida porque nem todos os canais foram excluídos.");
+    }
+    const missing = targets.filter(id => !categories.some(c => c.id === id));
+    const logRes = await discord(env, `/guilds/${guildId}/channels`);
+    const logChannels = logRes.ok ? await logRes.json() : [];
+    const logCat = logChannels.find(c => c.type === 4 && c.name.toLowerCase() === "fundador");
+    const logChannel = logCat && logChannels.find(c => c.parent_id === logCat.id && c.name === "logs-fundador");
+    if (logChannel) await discord(env, `/channels/${logChannel.id}/messages`, { method: "POST", body: JSON.stringify({ content: "**LOG • LIMPEZA DE CATEGORIAS**\nExecutado por <@" + actorId + ">\n\n**Excluídos:**\n" + (deleted.length ? deleted.map(x => "• " + x).join("\n") : "Nenhum") + "\n\n**Falhas:**\n" + (errors.length ? errors.map(x => "• " + x).join("\n") : "Nenhuma") + "\n\n**IDs não encontrados:** " + (missing.join(", ") || "Nenhum") }) });
+    return json({ type: 7, data: { content: "Limpeza finalizada. Itens excluídos: " + deleted.length + ". Falhas: " + errors.length + ".", embeds: [], components: [] } });
   }
 
   if (interaction.type === 3 && interaction.data.custom_id === "certification:open") {
