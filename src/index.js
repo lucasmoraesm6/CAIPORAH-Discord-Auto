@@ -367,6 +367,54 @@ async function setupCommunity(env, guildId) {
   let categories = channels.filter(c => c.type === 4).sort((a,b) => a.position-b.position);
   const cat = name => categories.find(c => normalizeName(c.name) === normalizeName(name));
 
+  const rolesResponse = await discord(env, "/guilds/" + guildId + "/roles");
+  if (!rolesResponse.ok) throw new Error("Não consegui consultar os cargos.");
+  let roles = await rolesResponse.json();
+  const memberRole = roles.find(r => normalizeName(r.name) === "membro");
+  const staffRole = roles.find(r => normalizeName(r.name) === "staff");
+  if (!memberRole || !staffRole) throw new Error('Os cargos "Membro" e "Staff" precisam existir.');
+  const memberAccess = [{ id: guildId, type: 0, deny: "1024" }, { id: memberRole.id, type: 0, allow: "68608" }, { id: staffRole.id, type: 0, allow: "68608" }];
+  for (const categoryName of ["COMUNIDADE", "GAMES"]) {
+    const category = cat(categoryName);
+    if (!category) continue;
+    let p = await discord(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: memberAccess }) });
+    if (!p.ok) throw new Error("Falha ao liberar " + categoryName + " para Membro.");
+    for (const child of channels.filter(c => c.parent_id === category.id)) {
+      p = await discord(env, "/channels/" + child.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: memberAccess }) });
+      if (!p.ok) throw new Error("Falha ao liberar #" + child.name + ".");
+    }
+  }
+  let brabosRole = roles.find(r => normalizeName(r.name) === "brabosrp");
+  if (!brabosRole) {
+    const madeRole = await discord(env, "/guilds/" + guildId + "/roles", { method: "POST", body: JSON.stringify({ name: "Brabos RP", color: 0x8B5CF6, permissions: "0" }) });
+    if (!madeRole.ok) throw new Error('Não consegui criar o cargo "Brabos RP".');
+    brabosRole = await madeRole.json();
+  }
+  const accessCategory = cat("ACESSO BRABOS RP");
+  if (!accessCategory) throw new Error('Não encontrei "ACESSO BRABOS RP".');
+  const publicAccess = [{ id: guildId, type: 0, allow: "68608" }, { id: memberRole.id, type: 0, allow: "68608" }, { id: staffRole.id, type: 0, allow: "68608" }];
+  let pAccess = await discord(env, "/channels/" + accessCategory.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: publicAccess }) });
+  if (!pAccess.ok) throw new Error('Não consegui liberar "ACESSO BRABOS RP" para novos membros.');
+  let certificationChannel = channels.find(c => c.type === 0 && c.parent_id === accessCategory.id && normalizeName(c.name).includes("solicitarcertificacao"));
+  if (!certificationChannel) {
+    const made = await discord(env, "/guilds/" + guildId + "/channels", { method: "POST", body: JSON.stringify({ name: "📝┃pedir-certificacao", type: 0, parent_id: accessCategory.id, permission_overwrites: publicAccess, topic: "Solicite sua certificação para liberar a categoria Brabos RP." }) });
+    if (!made.ok) throw new Error('Não consegui criar "Pedir certificação".');
+    certificationChannel = await made.json();
+    channels.push(certificationChannel);
+  } else {
+    const p = await discord(env, "/channels/" + certificationChannel.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: publicAccess }) });
+    if (!p.ok) throw new Error('Não consegui liberar "Pedir certificação".');
+  }
+  const certifiedAccess = [{ id: guildId, type: 0, deny: "1024" }, { id: brabosRole.id, type: 0, allow: "68608" }, { id: staffRole.id, type: 0, allow: "68608" }];
+  for (const category of categories.filter(c => ["brabosrp", "osbrabos"].includes(normalizeName(c.name)))) {
+    const p = await discord(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: certifiedAccess }) });
+    if (!p.ok) throw new Error("Falha ao proteger a categoria " + category.name + ".");
+    for (const child of channels.filter(c => c.parent_id === category.id)) {
+      const cp = await discord(env, "/channels/" + child.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: certifiedAccess }) });
+      if (!cp.ok) throw new Error("Falha ao proteger #" + child.name + ".");
+    }
+  }
+
   const support = cat("SUPORTE");
   if (support) {
     const d = channels.filter(c => c.parent_id === support.id && c.type === 0 && normalizeName(c.name) === "duvidas").sort((a,b) => a.position-b.position);
@@ -418,7 +466,14 @@ async function setupCommunity(env, guildId) {
     }
   }
   if (!panelChannel) panelChannel = channels.find(ch => normalizeName(ch.name) === "solicitarcertificacao" && ch.parent_id && channels.some(p => p.id === ch.parent_id && normalizeName(p.name) === "acessobrabosrp")) || null;
-  if (!panelChannel) throw new Error("Não encontrei #solicitar-certificação dentro de ACESSO BRABOS RP.");
+  if (!panelChannel) {
+    const access = channels.find(p => p.type === 4 && normalizeName(p.name) === "acessobrabosrp");
+    if (!access) throw new Error('Não encontrei a categoria "ACESSO BRABOS RP".');
+    const made = await discord(env, "/guilds/" + guildId + "/channels", { method: "POST", body: JSON.stringify({ name: "📝┃pedir-certificacao", type: 0, parent_id: access.id }) });
+    if (!made.ok) throw new Error('Não consegui criar o canal "Pedir certificação".');
+    panelChannel = await made.json();
+    channels.push(panelChannel);
+  }
   const recent = await discord(env, "/channels/" + panelChannel.id + "/messages?limit=30");
   let hasPanel = false;
   if (recent.ok) {
@@ -668,7 +723,7 @@ async function handleInteraction(interaction, env) {
     if (action === "approve") {
       const roleResponse = await discord(
         env,
-        `/guilds/${guildId}/members/${targetUserId}/roles/${await getRoleIdByName(env, guildId, "Membro")}`,
+        `/guilds/${guildId}/members/${targetUserId}/roles/${await getRoleIdByName(env, guildId, "Brabos RP")}`,
         { method: "PUT" }
       );
       if (!roleResponse.ok) {
