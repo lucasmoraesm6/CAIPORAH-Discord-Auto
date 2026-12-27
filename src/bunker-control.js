@@ -106,6 +106,10 @@ function migrateState(state) {
   for (const key of Object.keys(CATALOG)) if (!(key in state.productions)) state.productions[key] = null;
   return state;
 }
+function formatStartedAt(timestamp) {
+  if (!timestamp) return "Não registrado";
+  return new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(timestamp)) + " (Brasília)";
+}
 function productionCard(key, prod, now) {
   const meta = CATALOG[key], percent = currentProgress(prod, now);
   const active = !!prod && !prod.paused && percent < 100;
@@ -182,7 +186,7 @@ export async function handleBunkerControl(interaction, env) {
     const sector = custom.split(":")[2], index = Number(interaction.data.values?.[0]), product = CATALOG[sector]?.products[index];
     if (!product) return reply({ type: 4, data: { content: "Mercadoria inválida para este setor.", flags: 64 } });
     return reply(modal("bctrl:submitprod:" + sector + ":" + index, "Iniciar • " + product.slice(0, 35), [
-    input("duration", "Duração total em minutos", "Ex.: 120", 1, true, 8),
+    input("hours", "Duração • horas", "Ex.: 2 (zero se não precisar)", 1, false, 3),\n    input("minutes", "Duração • minutos", "Ex.: 30 (de 0 a 59)", 1, false, 2),
     input("quantity", "Quantidade", "Ex.: 50 unidades", 1, false, 40),
     input("notes", "Observações", "Detalhes opcionais", 2, false, 300)
   ]));
@@ -215,9 +219,9 @@ export async function handleBunkerControl(interaction, env) {
     const duration = Number(getField(interaction.data, "duration"));
     if (!Number.isFinite(duration) || duration < 1 || duration > 10080) return reply({ type: 4, data: { content: "Informe uma duração entre 1 e 10080 minutos.", flags: 64 } });
     if (state.productions[sector] && currentProgress(state.productions[sector]) < 100) state.history = [...(state.history || []), { product: state.productions[sector].product, result: "Substituída antes da conclusão" }].slice(-20);
-    state.productions[sector] = { sector, product, durationMs: duration * 60000, quantity: getField(interaction.data, "quantity"), notes: getField(interaction.data, "notes"), elapsedMs: 0, startedAt: Date.now(), paused: false, createdAt: Date.now() };
+    state.productions[sector] = { sector, product, durationMs: duration * 60000, durationHours: hours, durationMinutes: minutes, quantity: getField(interaction.data, "quantity"), notes: getField(interaction.data, "notes"), elapsedMs: 0, startedAt: Date.now(), paused: false, createdAt: Date.now() };
     await saveState(env, channel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
-    return reply({ type: 4, data: { content: "🟢 Produção iniciada: **" + esc(state.productions[sector].product) + "**. O progresso será calculado automaticamente e atualizado a cada minuto.", flags: 64 } });
+    return reply({ type: 4, data: { content: "🟢 Produção iniciada: **" + esc(state.productions[sector].product) + "**. Duração: **" + hours + "h " + minutes + "min**. Início: **" + formatStartedAt(state.productions[sector].createdAt) + "**. O progresso será calculado automaticamente.", flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitorder") {
     if (!state.orders) state.orders = [];
