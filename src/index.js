@@ -107,10 +107,11 @@ async function createBrabosCategory(env, guildId) {
   const rolesResponse = await discord(env, `/guilds/${guildId}/roles`);
   if (!rolesResponse.ok) throw new Error("Não consegui consultar os cargos.");
   const roles = await rolesResponse.json();
+  const memberRole = roles.find((r) => r.name.toLowerCase() === "membro");
   const staffRole = roles.find((r) => r.name.toLowerCase() === "staff");
   const brabosRole = roles.find((r) => r.name.toLowerCase() === "brabos rp");
-  if (!staffRole || !brabosRole) {
-    throw new Error('Preciso dos cargos "Staff" e "Brabos RP" para configurar o acesso restrito.');
+  if (!memberRole || !staffRole || !brabosRole) {
+    throw new Error('Preciso dos cargos "Membro", "Staff" e "Brabos RP" para configurar o acesso restrito.');
   }
 
   const categoryName = "Brabos RP";
@@ -149,7 +150,7 @@ async function createBrabosCategory(env, guildId) {
     ]},
     { name: "midia-e-clipes", type: 0, permission_overwrites: [
       { id: guildId, type: 0, deny: "1024" },
-      { id: memberRole.id, type: 0, allow: "68608" },
+      { id: memberRole.id, type: 0, deny: "1024" },
       { id: staffRole.id, type: 0, allow: "68608" },
       { id: brabosRole.id, type: 0, allow: "68608" }
     ]},
@@ -169,8 +170,8 @@ async function createBrabosCategory(env, guildId) {
     if (!response.ok) throw new Error(`Não consegui configurar as permissões do canal ${spec.name}. Confira Gerenciar Canais.`);
   }
 
-  // Também libera a visualização nos demais canais já existentes dentro da categoria,
-  // sem apagar permissões de outros cargos ou usuários.
+  // Também protege os demais canais existentes: Membro é bloqueado,
+  // enquanto Brabos RP aprovado e Staff mantêm acesso.
   const canonicalNames = new Set(channelSpecs.map((item) => item.name));
   for (const child of channels.filter((c) => c.parent_id === category.id && !canonicalNames.has(c.name.toLowerCase()))) {
     const merged = (child.permission_overwrites || []).map((p) => ({ ...p }));
