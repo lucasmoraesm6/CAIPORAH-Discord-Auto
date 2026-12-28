@@ -107,11 +107,10 @@ async function createBrabosCategory(env, guildId) {
   const rolesResponse = await discord(env, `/guilds/${guildId}/roles`);
   if (!rolesResponse.ok) throw new Error("Não consegui consultar os cargos.");
   const roles = await rolesResponse.json();
-  const memberRole = roles.find((r) => r.name.toLowerCase() === "membro");
   const staffRole = roles.find((r) => r.name.toLowerCase() === "staff");
   const brabosRole = roles.find((r) => r.name.toLowerCase() === "brabos rp");
-  if (!memberRole || !staffRole || !brabosRole) {
-    throw new Error('Preciso dos cargos "Membro", "Staff" e "Brabos RP" para configurar o acesso.');
+  if (!staffRole || !brabosRole) {
+    throw new Error('Preciso dos cargos "Staff" e "Brabos RP" para configurar o acesso restrito.');
   }
 
   const categoryName = "Brabos RP";
@@ -120,7 +119,6 @@ async function createBrabosCategory(env, guildId) {
   const channels = await existing.json();
   const overwrites = [
     { id: guildId, type: 0, deny: "1024" },
-    { id: memberRole.id, type: 0, allow: "1024" },
     { id: staffRole.id, type: 0, allow: "1024" },
     { id: brabosRole.id, type: 0, allow: "1024" }
   ];
@@ -145,7 +143,7 @@ async function createBrabosCategory(env, guildId) {
   const channelSpecs = [
     { name: "bate-papo", type: 0, permission_overwrites: [
       { id: guildId, type: 0, deny: "1024" },
-      { id: memberRole.id, type: 0, allow: "68608" },
+      { id: memberRole.id, type: 0, deny: "1024" },
       { id: staffRole.id, type: 0, allow: "68608" },
       { id: brabosRole.id, type: 0, allow: "68608" }
     ]},
@@ -157,7 +155,7 @@ async function createBrabosCategory(env, guildId) {
     ]},
     { name: "sala-dos-brabos", type: 2, permission_overwrites: [
       { id: guildId, type: 0, deny: "1024" },
-      { id: memberRole.id, type: 0, allow: "1049600" },
+      { id: memberRole.id, type: 0, deny: "1024" },
       { id: staffRole.id, type: 0, allow: "1049600" },
       { id: brabosRole.id, type: 0, allow: "1049600" }
     ]}
@@ -187,7 +185,10 @@ async function createBrabosCategory(env, guildId) {
       everyone.deny = (BigInt(everyone.deny || "0") | 1024n).toString();
       everyone.allow = (BigInt(everyone.allow || "0") & ~1024n).toString();
     } else merged.push({ id: guildId, type: 0, allow: "0", deny: "1024" });
-    ensureView(memberRole.id, 0, child.type === 2 ? "1049600" : child.type === 0 ? "68608" : "0");
+    let memberEntry = merged.find((p) => p.id === memberRole.id && p.type === 0);
+    if (!memberEntry) { memberEntry = { id: memberRole.id, type: 0, allow: "0", deny: "0" }; merged.push(memberEntry); }
+    memberEntry.allow = (BigInt(memberEntry.allow || "0") & ~1024n).toString();
+    memberEntry.deny = (BigInt(memberEntry.deny || "0") | 1024n).toString();
     ensureView(staffRole.id, 0, child.type === 2 ? "1049600" : child.type === 0 ? "68608" : "0");
     ensureView(brabosRole.id, 0, child.type === 2 ? "1049600" : child.type === 0 ? "68608" : "0");
     const updated = await discord(env, `/channels/${child.id}`, { method: "PATCH", body: JSON.stringify({ permission_overwrites: merged }) });
@@ -399,15 +400,17 @@ async function runFounderAudit(env, guildId, actorId) {
   else {
     const children = channels.filter(ch => ch.parent_id === brabosCategory.id);
     if (!children.length) findings.push('A categoria "Brabos RP" não possui canais.');
-    for (const [name, role] of [["Brabos RP",brabos],["Membro",member],["Staff",staff]]) {
+    if (member && (brabosCategory.permission_overwrites || []).some(p => p.id === member.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push("BRECHA: o cargo Membro possui acesso à categoria Brabos RP.");
+    for (const [name, role] of [["Brabos RP",brabos],["Staff",staff]]) {
       if (role && !(brabosCategory.permission_overwrites || []).some(p => p.id === role.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`Permissão ausente na categoria Brabos RP para ${name}.`);
     }
     for (const ch of children) {
-      for (const [name, role] of [["Brabos RP",brabos],["Membro",member],["Staff",staff]]) {
+      if (member && (ch.permission_overwrites || []).some(p => p.id === member.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`BRECHA: o cargo Membro possui acesso ao canal #${ch.name}.`);
+      for (const [name, role] of [["Brabos RP",brabos],["Staff",staff]]) {
         if (role && !(ch.permission_overwrites || []).some(p => p.id === role.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`Permissão de visualização ausente em #${ch.name} para ${name}.`);
       }
     }
-    try { await createBrabosCategory(env, guildId); repairs.push('Permissões da categoria Brabos RP e dos canais bate-papo, midia-e-clipes e sala-dos-brabos sincronizadas para Brabos RP, Membro e Staff.'); }
+    try { await createBrabosCategory(env, guildId); repairs.push('Categoria Brabos RP e canais internos protegidos: acesso somente para Brabos RP aprovado e Staff; Membro bloqueado.'); }
     catch (e) { errors.push("Correção Brabos RP: " + (e.message || String(e))); }
   }
   const expectedCommands = ["solicitar","criar-os-brabos","configurar-fundador","configurar-comunidade","configurar-verificacao-criadores","configurar-bunker","fundador-ajuda","fundador-listar","fundador-cargos","fundador-canais","fundador-auditar"];
@@ -880,7 +883,7 @@ async function handleInteraction(interaction, env) {
     }
     try {
       await createBrabosCategory(env, guildId);
-      return json({ type: 4, data: { content: 'Categoria **Brabos RP** criada/atualizada. O acesso agora é liberado para **Brabos RP**, **Membro** e **Staff**, inclusive nos canais internos. 💜', flags: 64 } });
+      return json({ type: 4, data: { content: 'Categoria **Brabos RP** protegida! O acesso agora é exclusivo dos cargos **Brabos RP** (aprovados) e **Staff**. O cargo **Membro** não tem acesso. 💜', flags: 64 } });
     } catch (error) {
       return json({ type: 4, data: { content: error.message || "Não consegui criar a categoria.", flags: 64 } });
     }
