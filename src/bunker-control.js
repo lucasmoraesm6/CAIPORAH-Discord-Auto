@@ -2,6 +2,7 @@ const GUILD = "1579525325849763842";
 const API = "https://discord.com/api/v10";
 const MARK = "CAIPORAH_BUNKER_CONTROL_STATE:";
 const PANEL_MARK = "CAIPORAH • BUNKER CONTROL CENTER";
+const PUBLIC_MARK = "CAIPORAH • STATUS DO BUNKER";
 const reply = data => new Response(JSON.stringify(data), { headers: { "content-type": "application/json" } });
 async function api(env, path, options = {}) {
   return fetch(API + path, { ...options, headers: { Authorization: "Bot " + env.DISCORD_TOKEN, "Content-Type": "application/json", ...(options.headers || {}) } });
@@ -52,6 +53,35 @@ async function findControlChannel(env, create = false) {
   const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "84992" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
   const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({ name: "🏭・controle-bunker", type: 0, parent_id: category.id, topic: "Central privada da Staff • produção, progresso e encomendas do Bunker.", permission_overwrites: overwrites }) });
   if (!made.ok) throw new Error("Não consegui criar #controle-bunker. Confira a permissão Gerenciar Canais do bot.");
+  return made.json();
+}
+async function findPublicStatusChannel(env, create = false) {
+  const list = await getChannels(env);
+  let channel = list.find(c => c.type === 0 && norm(c.name) === "statusdobunker");
+  if (channel || !create) return channel;
+  const category = list.find(c => c.type === 4 && norm(c.name) === "brabosrp");
+  if (!category) throw new Error('Não encontrei a categoria existente "Brabos RP".');
+  const rolesRes = await api(env, "/guilds/" + GUILD + "/roles");
+  if (!rolesRes.ok) throw new Error("Não consegui consultar os cargos do Bunker.");
+  const roles = await rolesRes.json();
+  const brabos = roles.find(r => norm(r.name) === "brabosrp");
+  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores"].includes(norm(r.name)));
+  if (!brabos) throw new Error('Não encontrei o cargo "Brabos RP" para liberar o status aos membros.');
+  const meRes = await api(env, "/users/@me");
+  const me = meRes.ok ? await meRes.json() : null;
+  const botId = me?.id || env.DISCORD_APP_ID;
+  const overwrites = [
+    { id: GUILD, type: 0, deny: "1024" },
+    { id: brabos.id, type: 0, allow: "66560" },
+    ...staff.map(r => ({ id: r.id, type: 0, allow: "66560" })),
+    ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])
+  ];
+  const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({
+    name: "📊・status-do-bunker", type: 0, parent_id: category.id,
+    topic: "Painel público e atualizado automaticamente • visível aos membros aprovados do Bunker.",
+    permission_overwrites: overwrites
+  }) });
+  if (!made.ok) throw new Error("Não consegui criar #status-do-bunker. Confira Gerenciar Canais.");
   return made.json();
 }
 async function findStateChannel(env, create = false) {
@@ -165,6 +195,7 @@ const CATALOG = {
 };
 function migrateState(state) {
   state.orders ||= []; state.history ||= []; state.nextOrder ||= 1; state.productions ||= {};
+  state.vaultBalance ??= 0; state.stockQuantity ??= 0; state.stockNotes ??= "";
   if (state.production && !state.productions.insumos) state.productions.insumos = state.production;
   delete state.production;
   for (const key of Object.keys(CATALOG)) if (!(key in state.productions)) state.productions[key] = null;
@@ -198,6 +229,9 @@ function panelPayload(state) {
     { type: 2, style: 1, label: "Nova encomenda", custom_id: "bctrl:order", emoji: { name: "📦" } },
     { type: 2, style: 2, label: "Ajustar progresso", custom_id: "bctrl:adjust", emoji: { name: "📊" } }
   ]};
+  const financeControls = { type: 1, components: [
+    { type: 2, style: 1, label: "Atualizar financeiro e estoque", custom_id: "bctrl:finance", emoji: { name: "💰" } }
+  ]};
   return {
     embeds: [{ title: "🏭 CAIPORAH INDUSTRIES  |  BUNKER CONTROL CENTER", description: "Central de operações • produção setorizada e encomendas\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO GERAL DO BUNKER**  " + (active ? "🟢 EM OPERAÇÃO" : "⚫ PARADO"), color: active ? 0x8B5CF6 : 0x6B7280,
       fields: [
@@ -207,7 +241,7 @@ function panelPayload(state) {
         { name: "🗂️ HISTÓRICO", value: state.history.slice(-3).reverse().map(h => "• " + esc(h.product) + " — " + esc(h.result)).join("\n").slice(0, 900) || "Sem registros ainda.", inline: true }
       ], footer: { text: PANEL_MARK + " • Atualização automática a cada minuto" }, timestamp: new Date().toISOString()
     }],
-    components: [...productRows, controls, { type: 1, components: [{ type: 3, custom_id: "bctrl:orderstatus", placeholder: "Gerenciar encomenda", min_values: 1, max_values: 1, disabled: !activeOrders.length, options: selectOptions }] }]
+    components: [...productRows, controls, financeControls, { type: 1, components: [{ type: 3, custom_id: "bctrl:orderstatus", placeholder: "Gerenciar encomenda", min_values: 1, max_values: 1, disabled: !activeOrders.length, options: selectOptions }] }]
   };
 }
 function input(id, label, placeholder, style = 1, required = true, max = 100) {
@@ -217,6 +251,55 @@ function modal(customId, title, fields) { return { type: 9, data: { custom_id: c
 function getField(data, id) {
   for (const row of data.components || []) { const c = row.component || row; if (c.custom_id === id) return String(c.value || "").trim(); }
   return "";
+}
+function publicStatusPayload(state) {
+  migrateState(state);
+  const now = Date.now(), productions = state.productions;
+  const active = Object.values(productions).some(p => p && !p.paused && currentProgress(p, now) < 100);
+  const sectorFields = Object.keys(CATALOG).map(key => {
+    const prod = productions[key], meta = CATALOG[key];
+    if (!prod) return { name: meta.emoji + " " + meta.label, value: "⚫ **SEM PRODUÇÃO ATIVA**\nNenhuma mercadoria em andamento.", inline: false };
+    const percent = currentProgress(prod, now);
+    const status = percent >= 100 ? "✅ CONCLUÍDO" : prod.paused ? "🟡 PAUSADO" : "🟢 EM PRODUÇÃO";
+    return { name: meta.emoji + " " + meta.label, value:
+      "**Mercadoria:** " + esc(prod.product) + "\n**Situação:** " + status +
+      "\n**Quantidade:** " + esc(prod.quantity || "Não informada") +
+      "\n**Início:** " + formatStartedAt(prod.createdAt || prod.startedAt) +
+      "\n**Progresso:** **" + percent + "%**\n" + progressBar(percent) +
+      "\n**Tempo restante:** " + (percent >= 100 ? "Finalizado" : remaining(prod, now)), inline: false };
+  });
+  const money = Number(state.vaultBalance || 0), stock = Number(state.stockQuantity || 0);
+  const moneyText = Number.isFinite(money) ? "R$ " + new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(money) : "Não informado";
+  const stockText = Number.isFinite(stock) ? new Intl.NumberFormat("pt-BR").format(stock) + " unidades" : "Não informado";
+  const pending = state.orders.filter(o => !["entregue", "cancelado"].includes(o.status)).length;
+  const completed = state.orders.filter(o => o.status === "entregue").length;
+  return { embeds: [{
+    title: "📊 CAIPORAH INDUSTRIES  •  STATUS DO BUNKER",
+    description: "━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO GERAL**  " + (active ? "🟢 OPERAÇÃO EM ANDAMENTO" : "⚫ SEM PRODUÇÃO ATIVA") +
+      "\nAcompanhamento público das operações da Estufa e do Galpão.",
+    color: active ? 0x8B5CF6 : 0x52525B,
+    fields: [
+      ...sectorFields,
+      { name: "💰 COFRE DO BUNKER", value: "**" + moneyText + "**", inline: true },
+      { name: "📦 ESTOQUE REGISTRADO", value: "**" + stockText + "**", inline: true },
+      { name: "📋 ENCOMENDAS", value: "Pendentes: **" + pending + "**\nEntregues: **" + completed + "**", inline: true },
+      ...(state.stockNotes ? [{ name: "📝 OBSERVAÇÕES", value: esc(state.stockNotes), inline: false }] : [])
+    ],
+    footer: { text: PUBLIC_MARK + " • Sincronização automática a cada minuto" },
+    timestamp: new Date().toISOString()
+  }] };
+}
+async function publishPublicStatus(env, state, knownChannelId) {
+  const channel = knownChannelId ? { id: knownChannelId } : await findPublicStatusChannel(env, false);
+  if (!channel?.id) return false;
+  const recent = await messages(env, channel.id);
+  const panel = recent.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PUBLIC_MARK)));
+  const payload = publicStatusPayload(state);
+  const r = panel
+    ? await api(env, "/channels/" + channel.id + "/messages/" + panel.id, { method: "PATCH", body: JSON.stringify(payload) })
+    : await api(env, "/channels/" + channel.id + "/messages", { method: "POST", body: JSON.stringify(payload) });
+  if (!r.ok) throw new Error("Não consegui atualizar o painel público #status-do-bunker.");
+  return true;
 }
 async function publishPanel(env, channelId, state, panelMessageId) {
   const payload = panelPayload(state);
@@ -246,6 +329,7 @@ async function styleAndReorderChannels(env, channel, stateChannel) {
 export async function configureBunkerControl(env) {
   const channel = await findControlChannel(env, true);
   const stateChannel = await findStateChannel(env, true);
+  const publicChannel = await findPublicStatusChannel(env, true);
   const logChannel = await findLogChannel(env, true);
   await styleAndReorderChannels(env, channel, stateChannel);
   const oldLoaded = await loadState(env, channel.id);
@@ -255,14 +339,15 @@ export async function configureBunkerControl(env) {
   for (const oldId of oldLoaded.stateMessageIds) await api(env, "/channels/" + channel.id + "/messages/" + oldId, { method: "DELETE" });
   const panel = oldLoaded.list.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PANEL_MARK)));
   const panelId = await publishPanel(env, channel.id, loaded.state, panel?.id);
-  return { channelId: channel.id, panelId, stateId, stateChannelId: stateChannel.id, logChannelId: logChannel.id };
+  await publishPublicStatus(env, loaded.state, publicChannel.id);
+  return { channelId: channel.id, panelId, stateId, stateChannelId: stateChannel.id, logChannelId: logChannel.id, publicStatusChannelId: publicChannel.id };
 }
 export async function handleBunkerControl(interaction, env) {
   const custom = interaction.data?.custom_id || "", command = interaction.data?.name;
   if (interaction.type === 2 && command === "configurar-bunker-control") {
     const actor = interaction.member?.user?.id;
     if (interaction.guild_id !== GUILD || !actor || !(await staffAllowed(env, actor))) return reply({ type: 4, data: { content: "Somente a Staff pode configurar o Bunker Control Center.", flags: 64 } });
-    try { const ids = await configureBunkerControl(env); return reply({ type: 4, data: { content: "🏭 **Bunker Control Center configurado!**\nCanal privado: <#" + ids.channelId + ">\nLogs permanentes: <#" + ids.logChannelId + ">\nPainel criado/atualizado e dados salvos. 💜", flags: 64 } }); }
+    try { const ids = await configureBunkerControl(env); return reply({ type: 4, data: { content: "🏭 **Bunker Control Center configurado!**\nCanal privado: <#" + ids.channelId + ">\nStatus público: <#" + ids.publicStatusChannelId + ">\nLogs permanentes: <#" + ids.logChannelId + ">\nPainéis sincronizados e dados salvos. 💜", flags: 64 } }); }
     catch (e) { return reply({ type: 4, data: { content: e.message || "Falha ao configurar o painel.", flags: 64 } }); }
   }
   if (!custom.startsWith("bctrl:")) return null;
@@ -294,6 +379,11 @@ export async function handleBunkerControl(interaction, env) {
     input("priority", "Prioridade", "Normal, Alta ou Urgente", 1, true, 20)
   ]));
   if (interaction.type === 3 && custom === "bctrl:adjust") return reply(modal("bctrl:submitadjust", "Ajustar progresso", [input("sector", "Setor", "estufa, insumos ou contrabando", 1, true, 20), input("percent", "Nova porcentagem", "Digite um valor de 0 a 100", 1, true, 3)]));
+  if (interaction.type === 3 && custom === "bctrl:finance") return reply(modal("bctrl:submitfinance", "Atualizar financeiro e estoque", [
+    input("vault", "Saldo atual do cofre (R$)", "Ex.: 1500000", 1, true, 18),
+    input("stock", "Quantidade total em estoque", "Ex.: 250", 1, true, 12),
+    input("stocknotes", "Observações do bunker", "Ex.: estoque reservado para encomendas", 2, false, 300)
+  ]));
   if (interaction.type === 3 && custom.startsWith("bctrl:toggle:")) {
     const sector = custom.split(":")[2], p = state.productions[sector];
     if (!p || currentProgress(p) >= 100) return reply({ type: 4, data: { content: "Não existe produção ativa para pausar ou retomar.", flags: 64 } });
@@ -318,7 +408,7 @@ export async function handleBunkerControl(interaction, env) {
       return reply({ type: 4, data: { content: "Informe horas entre 0 e 168 e minutos entre 0 e 59. A duração total deve ser de pelo menos 1 minuto e no máximo 7 dias.", flags: 64 } });
     if (state.productions[sector] && currentProgress(state.productions[sector]) < 100) state.history = [...(state.history || []), { product: state.productions[sector].product, result: "Substituída antes da conclusão" }].slice(-20);
     state.productions[sector] = { sector, product, durationMs: duration * 60000, durationHours: hours, durationMinutes: minutes, quantity: getField(interaction.data, "quantity"), notes: getField(interaction.data, "notes"), elapsedMs: 0, startedAt: Date.now(), paused: false, createdAt: Date.now() };
-    await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
+    await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId); await publishPublicStatus(env, state);
     await writeBunkerLog(env, logChannel?.id, { event: "🟢 PRODUÇÃO INICIADA", sector: CATALOG[sector].label, product, quantity: state.productions[sector].quantity, duration: hours + "h " + minutes + "min", actor, details: getField(interaction.data, "notes") || "Sem observações." });
     return reply({ type: 4, data: { content: "🟢 Produção iniciada: **" + esc(state.productions[sector].product) + "**. Duração: **" + hours + "h " + minutes + "min**. Início: **" + formatStartedAt(state.productions[sector].createdAt) + "**. O progresso será calculado automaticamente.", flags: 64 } });
   }
@@ -327,9 +417,27 @@ export async function handleBunkerControl(interaction, env) {
     if (state.orders.length >= 100) return reply({ type: 4, data: { content: "Limite de 100 encomendas no histórico. Arquive pedidos antigos antes de adicionar mais.", flags: 64 } });
     const id = "B" + String(state.nextOrder || 1).padStart(3, "0"); state.nextOrder = (state.nextOrder || 1) + 1;
     state.orders.push({ id, customer: getField(interaction.data, "customer"), sector: getField(interaction.data, "sector"), product: getField(interaction.data, "orderproduct"), quantity: getField(interaction.data, "orderquantity"), priority: getField(interaction.data, "priority") || "Normal", deadline: getField(interaction.data, "deadline"), status: "aguardando", createdAt: Date.now() });
-    await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
+    await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId); await publishPublicStatus(env, state);
     await writeBunkerLog(env, logChannel?.id, { event: "📦 ENCOMENDA REGISTRADA", sector: getField(interaction.data, "sector"), product: getField(interaction.data, "orderproduct"), quantity: getField(interaction.data, "orderquantity"), actor, details: "Pedido " + id + " • Cliente: " + getField(interaction.data, "customer") + " • Prioridade: " + getField(interaction.data, "priority") });
     return reply({ type: 4, data: { content: "📦 Encomenda **" + id + "** registrada com sucesso!", flags: 64 } });
+  }
+  if (interaction.type === 5 && custom === "bctrl:submitfinance") {
+    const parseAmount = raw => {
+      const normalized = String(raw || "").trim().replace(/[^0-9,.-]/g, "").replace(/\.(?=.*\.)/g, "").replace(",", ".");
+      return normalized ? Number(normalized) : NaN;
+    };
+    const vault = parseAmount(getField(interaction.data, "vault"));
+    const stock = parseAmount(getField(interaction.data, "stock"));
+    if (!Number.isFinite(vault) || vault < 0 || !Number.isFinite(stock) || stock < 0 || !Number.isInteger(stock))
+      return reply({ type: 4, data: { content: "Informe valores válidos: saldo do cofre e estoque não podem ser negativos; o estoque deve ser um número inteiro.", flags: 64 } });
+    state.vaultBalance = vault;
+    state.stockQuantity = stock;
+    state.stockNotes = getField(interaction.data, "stocknotes").slice(0, 300);
+    await saveState(env, stateChannel.id, state, loaded.stateMessageIds);
+    await publishPanel(env, channel.id, state, panelId);
+    await publishPublicStatus(env, state);
+    await writeBunkerLog(env, logChannel?.id, { event: "💰 FINANCEIRO E ESTOQUE ATUALIZADOS", actor, details: "Cofre: R$ " + vault + " • Estoque: " + stock + " unidades. " + (state.stockNotes || "") });
+    return reply({ type: 4, data: { content: "💜 Financeiro e estoque atualizados. O canal #status-do-bunker já foi sincronizado.", flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitadjust") {
     const value = Number(getField(interaction.data, "percent"));
@@ -337,7 +445,7 @@ export async function handleBunkerControl(interaction, env) {
     if (!["estufa", "insumos", "contrabando"].includes(sector) || !Number.isFinite(value) || value < 0 || value > 100 || !state.productions[sector]) return reply({ type: 4, data: { content: "Setor ou porcentagem inválida, ou não existe produção cadastrada nesse setor.", flags: 64 } });
     const p = state.productions[sector]; p.elapsedMs = p.durationMs * value / 100; p.startedAt = p.paused || value === 100 ? null : Date.now();
     if (value === 100) { p.paused = true; state.history = [...(state.history || []), { product: p.product, result: "Concluída" }].slice(-20); }
-    await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
+    await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId); await publishPublicStatus(env, state);
     await writeBunkerLog(env, logChannel?.id, { event: value === 100 ? "✅ PRODUÇÃO CONCLUÍDA MANUALMENTE" : "📊 PROGRESSO AJUSTADO", sector: CATALOG[sector].label, product: p.product, quantity: p.quantity, actor, details: "Progresso definido para " + pct(value) + "%." });
     return reply({ type: 4, data: { content: "📊 Progresso de **" + CATALOG[sector].label + "** atualizado para **" + pct(value) + "%**.", flags: 64 } });
   }
@@ -348,7 +456,7 @@ export async function handleBunkerControl(interaction, env) {
     const order = (state.orders || []).find(o => o.id === id);
     if (!order) return reply({ type: 4, data: { content: "Encomenda não encontrada.", flags: 64 } });
     order.status = ({ emproducao: "em_producao" })[status] || status; order.updatedAt = Date.now();
-    await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId);
+    await saveState(env, stateChannel.id, state, loaded.stateMessageIds); await publishPanel(env, channel.id, state, panelId); await publishPublicStatus(env, state);
     await writeBunkerLog(env, logChannel?.id, { event: "📦 STATUS DA ENCOMENDA ATUALIZADO", sector: order.sector, product: order.product, quantity: order.quantity, actor, details: "Pedido " + id + " • Cliente: " + order.customer, result: statusLabel(order.status) });
     return reply({ type: 4, data: { content: "Encomenda **" + id + "** atualizada: **" + statusLabel(order.status) + "**.", flags: 64 } });
   }
@@ -372,6 +480,7 @@ export async function refreshBunkerControl(env) {
     const panelMessages = await messages(env, channel.id);
     const panel = panelMessages.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PANEL_MARK)));
     if (panel) await publishPanel(env, channel.id, loaded.state, panel.id);
-    return { updated: !!panel };
+    const publicUpdated = await publishPublicStatus(env, loaded.state);
+    return { updated: !!panel, publicUpdated };
   } catch (error) { console.error("Bunker Control Center refresh:", error?.stack || error?.message || String(error)); return { error: error.message || String(error) }; }
 }
