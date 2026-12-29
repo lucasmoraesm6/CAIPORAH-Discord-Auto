@@ -230,7 +230,12 @@ const STOCK_ITEMS = [
   { key: "cano_usinado", label: "Cano Usinado", group: "insumos2" },
   { key: "disco_corte", label: "Disco de Corte", group: "insumos2" },
   { key: "eletronicos", label: "Eletrônicos", group: "insumos2" },
-  { key: "gas_macarico", label: "Gás do Maçarico", group: "insumos2" }
+  { key: "gas_macarico", label: "Gás do Maçarico", group: "insumos2" },
+  { key: "escopeta", label: "Escopeta", group: "armas1" },
+  { key: "glock_19", label: "Glock 19", group: "armas1" },
+  { key: "ak", label: "AK", group: "armas1" },
+  { key: "g3", label: "G3", group: "armas2" },
+  { key: "mp5", label: "MP5", group: "armas2" }
 ];
 function migrateState(state) {
   state.orders ||= []; state.history ||= []; state.nextOrder ||= 1; state.productions ||= {};
@@ -285,6 +290,10 @@ function panelPayload(state) {
     { type: 2, style: 2, label: "Insumos • Parte 1", custom_id: "bctrl:stock:insumos1", emoji: { name: "🏭" } },
     { type: 2, style: 2, label: "Insumos • Parte 2", custom_id: "bctrl:stock:insumos2", emoji: { name: "🔩" } }
   ]};
+  const weaponsControls = { type: 1, components: [
+    { type: 2, style: 2, label: "Armas • Parte 1", custom_id: "bctrl:stock:armas1", emoji: { name: "🎯" } },
+    { type: 2, style: 2, label: "Armas • Parte 2", custom_id: "bctrl:stock:armas2", emoji: { name: "🔫" } }
+  ]};
   return {
     embeds: [{ title: "🏭 CAIPORAH INDUSTRIES  |  BUNKER CONTROL CENTER", description: "Central de operações • produção setorizada e encomendas\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO GERAL DO BUNKER**  " + (active ? "🟢 EM OPERAÇÃO" : "⚫ PARADO"), color: active ? 0x8B5CF6 : 0x6B7280,
       fields: [
@@ -296,7 +305,7 @@ function panelPayload(state) {
         { name: "🗂️ HISTÓRICO", value: state.history.slice(-3).reverse().map(h => "• " + esc(h.product) + " — " + esc(h.result)).join("\n").slice(0, 900) || "Sem registros ainda.", inline: true }
       ], footer: { text: PANEL_MARK + " • Atualização automática a cada minuto" }, timestamp: new Date().toISOString()
     }],
-    components: [...productRows, controls, financeControls, { type: 1, components: [{ type: 3, custom_id: "bctrl:orderstatus", placeholder: "Gerenciar encomenda", min_values: 1, max_values: 1, disabled: !activeOrders.length, options: selectOptions }] }]
+    components: [...productRows, controls, financeControls, weaponsControls, { type: 1, components: [{ type: 3, custom_id: "bctrl:orderstatus", placeholder: "Gerenciar encomenda", min_values: 1, max_values: 1, disabled: !activeOrders.length, options: selectOptions }] }]
   };
 }
 function input(id, label, placeholder, style = 1, required = true, max = 100) {
@@ -549,7 +558,7 @@ export async function handleBunkerControl(interaction, env) {
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds);
     await publishPanel(env, channel.id, state, panelId);
     await publishPublicStatus(env, state);
-    await writeBunkerLog(env, logChannel?.id, { event: "📦 ESTOQUE ATUALIZADO", actor, details: values.join(" • ") });
+    if (logChannel?.id) writeBunkerLog(env, logChannel.id, { event: "📦 ESTOQUE ATUALIZADO", actor, details: values.join(" • ") }).catch(error => console.error("Falha ao registrar atualização do estoque:", error));
     return reply({ type: 4, data: { content: "📦 Estoque atualizado: " + values.join(" • ") + ". O status foi sincronizado.", flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitadjust") {
