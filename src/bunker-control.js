@@ -300,7 +300,8 @@ function getField(data, id) {
   for (const row of data.components || []) { const c = row.component || row; if (c.custom_id === id) return String(c.value || "").trim(); }
   return "";
 }
-// Estoque operacional: somente Erva e insumos das facções; itens de venda ficam fora.\nfunction stockSummary(state) {
+// Estoque operacional: somente Erva e insumos das facções; itens de venda ficam fora.
+function stockSummary(state) {
   migrateState(state);
   const lines = STOCK_ITEMS.map(item => "• **" + item.label + ":** " + Number(state.stockItems[item.key] || 0));
   const total = STOCK_ITEMS.reduce((sum, item) => sum + Number(state.stockItems[item.key] || 0), 0);
