@@ -11,6 +11,34 @@ const norm = s => (s || "").toLowerCase().normalize("NFD").replace(/\p{Diacritic
 const esc = s => String(s || "").replace(/([_*~|])/g, "\\$1").slice(0, 900);
 const pct = p => Math.max(0, Math.min(100, Math.round(Number(p) || 0)));
 function progressBar(value) { const n = Math.round(pct(value) / 5); return "▰".repeat(n) + "▱".repeat(20 - n); }
+async function syncBunkerChannelPermissions(env, channelId) {
+  const [rolesRes, meRes] = await Promise.all([
+    api(env, "/guilds/" + GUILD + "/roles"),
+    api(env, "/users/@me")
+  ]);
+  if (!rolesRes.ok) throw new Error("Não consegui consultar os cargos para proteger os canais do Bunker.");
+  const roles = await rolesRes.json();
+  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores"].includes(norm(r.name)));
+  const brabos = roles.find(r => norm(r.name) === "brabosrp");
+  if (!staff.length) throw new Error("Não encontrei os cargos Staff/ADM para configurar a leitura dos canais.");
+  if (!brabos) throw new Error('Não encontrei o cargo "Brabos RP" para liberar a visualização aos membros aprovados.');
+  const me = meRes.ok ? await meRes.json() : null;
+  const botId = me?.id || env.DISCORD_APP_ID;
+  const overwrites = [
+    { id: GUILD, type: 0, deny: "3072" },
+    { id: brabos.id, type: 0, allow: "66560", deny: "2048" },
+    ...staff.map(r => ({ id: r.id, type: 0, allow: "85008" })),
+    ...(botId ? [{ id: botId, type: 1, allow: "85008" }] : [])
+  ];
+  const updated = await api(env, "/channels/" + channelId, {
+    method: "PATCH", body: JSON.stringify({ permission_overwrites: overwrites })
+  });
+  if (!updated.ok) {
+    const detail = await updated.text();
+    throw new Error("Não consegui aplicar as permissões do canal do Bunker (Discord HTTP " + updated.status + "). " + detail.slice(0, 500));
+  }
+  return true;
+}
 function currentProgress(prod, now = Date.now()) {
   if (!prod) return 0;
   const elapsed = (prod.elapsedMs || 0) + (prod.startedAt && !prod.paused ? Math.max(0, now - prod.startedAt) : 0);
@@ -193,9 +221,25 @@ const CATALOG = {
   insumos: { label: "GALPÃO • INSUMOS DAS FACÇÕES", emoji: "🏭", products: ["Chapa de Aço", "Latão", "Kit de Gatilho", "Pólvora", "Cano Usinado", "Disco de Corte", "Eletrônicos", "Gás do Maçarico"] },
   contrabando: { label: "GALPÃO • CONTRABANDO", emoji: "📦", products: ["Cigarro de Contrabando", "Muamba Eletrônica", "Réplicas de Grife", "Whisky Batizado", "Celulares", "Relógios"] }
 };
+const STOCK_ITEMS = [
+  { key: "erva", label: "Erva", group: "estufa" },
+  { key: "chapaAco", label: "Chapa de Aço", group: "galpao1" },
+  { key: "latao", label: "Latão", group: "galpao1" },
+  { key: "kitGatilho", label: "Kit de Gatilho", group: "galpao1" },
+  { key: "polvora", label: "Pólvora", group: "galpao1" },
+  { key: "canoUsinado", label: "Cano Usinado", group: "galpao2" },
+  { key: "discoCorte", label: "Disco de Corte", group: "galpao2" },
+  { key: "eletronicos", label: "Eletrônicos", group: "galpao2" },
+  { key: "gasMacarico", label: "Gás do Maçarico", group: "galpao2" }
+];
 function migrateState(state) {
   state.orders ||= []; state.history ||= []; state.nextOrder ||= 1; state.productions ||= {};
   state.vaultBalance ??= 0; state.stockQuantity ??= 0; state.stockNotes ??= "";
+  if (!state.stockItems) {
+    state.stockLegacyQuantity = Number(state.stockQuantity || 0);
+    state.stockItems = {};
+  }
+  for (const key of STOCK_ITEMS.map(item => item.key)) state.stockItems[key] ??= 0;
   if (state.production && !state.productions.insumos) state.productions.insumos = state.production;
   delete state.production;
   for (const key of Object.keys(CATALOG)) if (!(key in state.productions)) state.productions[key] = null;
@@ -230,12 +274,16 @@ function panelPayload(state) {
     { type: 2, style: 2, label: "Ajustar progresso", custom_id: "bctrl:adjust", emoji: { name: "📊" } }
   ]};
   const financeControls = { type: 1, components: [
-    { type: 2, style: 1, label: "Atualizar financeiro e estoque", custom_id: "bctrl:finance", emoji: { name: "💰" } }
+    { type: 2, style: 1, label: "Atualizar cofre", custom_id: "bctrl:finance", emoji: { name: "💰" } },
+    { type: 2, style: 2, label: "Estoque • Estufa", custom_id: "bctrl:stock:estufa", emoji: { name: "🌱" } },
+    { type: 2, style: 2, label: "Estoque • Galpão 1", custom_id: "bctrl:stock:galpao1", emoji: { name: "🏭" } },
+    { type: 2, style: 2, label: "Estoque • Galpão 2", custom_id: "bctrl:stock:galpao2", emoji: { name: "📦" } }
   ]};
   return {
     embeds: [{ title: "🏭 CAIPORAH INDUSTRIES  |  BUNKER CONTROL CENTER", description: "Central de operações • produção setorizada e encomendas\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO GERAL DO BUNKER**  " + (active ? "🟢 EM OPERAÇÃO" : "⚫ PARADO"), color: active ? 0x8B5CF6 : 0x6B7280,
       fields: [
         ...Object.keys(CATALOG).map(key => productionCard(key, productions[key], now)),
+        { name: "📦 ESTOQUE DISCRIMINADO", value: stockSummary(state), inline: false },
         { name: "📦 FILA DE ENCOMENDAS", value: orderText.slice(0, 1024), inline: false },
         { name: "📊 INDICADORES", value: "🕓 Aguardando: **" + waiting + "**\n🔧 Em produção: **" + working + "**\n✅ Entregues: **" + completed + "**", inline: true },
         { name: "🗂️ HISTÓRICO", value: state.history.slice(-3).reverse().map(h => "• " + esc(h.product) + " — " + esc(h.result)).join("\n").slice(0, 900) || "Sem registros ainda.", inline: true }
@@ -251,6 +299,14 @@ function modal(customId, title, fields) { return { type: 9, data: { custom_id: c
 function getField(data, id) {
   for (const row of data.components || []) { const c = row.component || row; if (c.custom_id === id) return String(c.value || "").trim(); }
   return "";
+}
+function stockSummary(state) {
+  migrateState(state);
+  const lines = STOCK_ITEMS.map(item => "• **" + item.label + ":** " + Number(state.stockItems[item.key] || 0));
+  const total = STOCK_ITEMS.reduce((sum, item) => sum + Number(state.stockItems[item.key] || 0), 0);
+  lines.push("**Total discriminado: " + total + "**");
+  if (Number(state.stockLegacyQuantity || 0) > 0) lines.push("Registro anterior sem discriminação: " + Number(state.stockLegacyQuantity));
+  return lines.join("\\n").slice(0, 1024);
 }
 function publicStatusPayload(state) {
   migrateState(state);
@@ -268,9 +324,8 @@ function publicStatusPayload(state) {
       "\n**Progresso:** **" + percent + "%**\n" + progressBar(percent) +
       "\n**Tempo restante:** " + (percent >= 100 ? "Finalizado" : remaining(prod, now)), inline: false };
   });
-  const money = Number(state.vaultBalance || 0), stock = Number(state.stockQuantity || 0);
+  const money = Number(state.vaultBalance || 0);
   const moneyText = Number.isFinite(money) ? "R$ " + new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(money) : "Não informado";
-  const stockText = Number.isFinite(stock) ? new Intl.NumberFormat("pt-BR").format(stock) + " unidades" : "Não informado";
   const pending = state.orders.filter(o => !["entregue", "cancelado"].includes(o.status)).length;
   const completed = state.orders.filter(o => o.status === "entregue").length;
   return { embeds: [{
@@ -281,7 +336,7 @@ function publicStatusPayload(state) {
     fields: [
       ...sectorFields,
       { name: "💰 COFRE DO BUNKER", value: "**" + moneyText + "**", inline: true },
-      { name: "📦 ESTOQUE REGISTRADO", value: "**" + stockText + "**", inline: true },
+      { name: "📦 ESTOQUE REGISTRADO", value: stockSummary(state), inline: false },
       { name: "📋 ENCOMENDAS", value: "Pendentes: **" + pending + "**\nEntregues: **" + completed + "**", inline: true },
       ...(state.stockNotes ? [{ name: "📝 OBSERVAÇÕES", value: esc(state.stockNotes), inline: false }] : [])
     ],
@@ -336,6 +391,8 @@ export async function configureBunkerControl(env) {
   const publicChannel = await findPublicStatusChannel(env, true);
   const logChannel = await findLogChannel(env, true);
   await styleAndReorderChannels(env, channel, stateChannel);
+  await syncBunkerChannelPermissions(env, channel.id);
+  await syncBunkerChannelPermissions(env, publicChannel.id);
   const ordered = await getChannels(env);
   const currentControl = ordered.find(c => c.id === channel.id);
   if (currentControl) {
@@ -393,11 +450,18 @@ export async function handleBunkerControl(interaction, env) {
     input("priority", "Prioridade", "Normal, Alta ou Urgente", 1, true, 20)
   ]));
   if (interaction.type === 3 && custom === "bctrl:adjust") return reply(modal("bctrl:submitadjust", "Ajustar progresso", [input("sector", "Setor", "estufa, insumos ou contrabando", 1, true, 20), input("percent", "Nova porcentagem", "Digite um valor de 0 a 100", 1, true, 3)]));
-  if (interaction.type === 3 && custom === "bctrl:finance") return reply(modal("bctrl:submitfinance", "Atualizar financeiro e estoque", [
+  if (interaction.type === 3 && custom === "bctrl:finance") return reply(modal("bctrl:submitfinance", "Atualizar saldo do cofre", [
     input("vault", "Saldo atual do cofre (R$)", "Ex.: 1500000", 1, true, 18),
-    input("stock", "Quantidade total em estoque", "Ex.: 250", 1, true, 12),
-    input("stocknotes", "Observações do bunker", "Ex.: estoque reservado para encomendas", 2, false, 300)
+    input("stocknotes", "Observações do bunker", "Opcional", 2, false, 300)
   ]));
+  if (interaction.type === 3 && custom.startsWith("bctrl:stock:")) {
+    const group = custom.split(":")[2];
+    const items = STOCK_ITEMS.filter(item => item.group === group);
+    if (!items.length) return reply({ type: 4, data: { content: "Grupo de estoque inválido.", flags: 64 } });
+    return reply(modal("bctrl:submitstock:" + group, group === "estufa" ? "Estoque • Estufa" : "Estoque • Galpão", items.map(item =>
+      input("stock_" + item.key, item.label + " • quantidade", "Digite a quantidade atual", 1, true, 12)
+    )));
+  }
   if (interaction.type === 3 && custom.startsWith("bctrl:toggle:")) {
     const sector = custom.split(":")[2], p = state.productions[sector];
     if (!p || currentProgress(p) >= 100) return reply({ type: 4, data: { content: "Não existe produção ativa para pausar ou retomar.", flags: 64 } });
@@ -442,17 +506,35 @@ export async function handleBunkerControl(interaction, env) {
       return normalized ? Number(normalized) : NaN;
     };
     const vault = parseAmount(getField(interaction.data, "vault"));
-    const stock = parseAmount(getField(interaction.data, "stock"));
-    if (!Number.isFinite(vault) || vault < 0 || !Number.isFinite(stock) || stock < 0 || !Number.isInteger(stock))
-      return reply({ type: 4, data: { content: "Informe valores válidos: saldo do cofre e estoque não podem ser negativos; o estoque deve ser um número inteiro.", flags: 64 } });
+    if (!Number.isFinite(vault) || vault < 0)
+      return reply({ type: 4, data: { content: "Informe um saldo válido e não negativo para o cofre.", flags: 64 } });
     state.vaultBalance = vault;
-    state.stockQuantity = stock;
     state.stockNotes = getField(interaction.data, "stocknotes").slice(0, 300);
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds);
     await publishPanel(env, channel.id, state, panelId);
     await publishPublicStatus(env, state);
-    await writeBunkerLog(env, logChannel?.id, { event: "💰 FINANCEIRO E ESTOQUE ATUALIZADOS", actor, details: "Cofre: R$ " + vault + " • Estoque: " + stock + " unidades. " + (state.stockNotes || "") });
-    return reply({ type: 4, data: { content: "💜 Financeiro e estoque atualizados. O canal #status-do-bunker já foi sincronizado.", flags: 64 } });
+    await writeBunkerLog(env, logChannel?.id, { event: "💰 SALDO DO COFRE ATUALIZADO", actor, details: "Cofre: R$ " + vault + ". " + (state.stockNotes || "") });
+    return reply({ type: 4, data: { content: "💜 Saldo do cofre atualizado e status sincronizado.", flags: 64 } });
+  }
+  if (interaction.type === 5 && custom.startsWith("bctrl:submitstock:")) {
+    const group = custom.split(":")[2];
+    const items = STOCK_ITEMS.filter(item => item.group === group);
+    if (!items.length) return reply({ type: 4, data: { content: "Grupo de estoque inválido.", flags: 64 } });
+    const values = [];
+    for (const item of items) {
+      const raw = getField(interaction.data, "stock_" + item.key);
+      const amount = Number(raw);
+      if (!/^\\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount < 0)
+        return reply({ type: 4, data: { content: "Informe quantidades inteiras e não negativas para todos os itens.", flags: 64 } });
+      state.stockItems[item.key] = amount;
+      values.push(item.label + ": " + amount);
+    }
+    state.stockQuantity = STOCK_ITEMS.reduce((sum, item) => sum + Number(state.stockItems[item.key] || 0), 0);
+    await saveState(env, stateChannel.id, state, loaded.stateMessageIds);
+    await publishPanel(env, channel.id, state, panelId);
+    await publishPublicStatus(env, state);
+    await writeBunkerLog(env, logChannel?.id, { event: "📦 ESTOQUE ATUALIZADO", actor, details: values.join(" • ") });
+    return reply({ type: 4, data: { content: "📦 Estoque atualizado: " + values.join(" • ") + ". O status foi sincronizado.", flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitadjust") {
     const value = Number(getField(interaction.data, "percent"));
