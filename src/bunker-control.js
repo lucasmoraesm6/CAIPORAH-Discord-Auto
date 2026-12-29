@@ -433,6 +433,16 @@ export async function handleBunkerControl(interaction, env) {
   if (interaction.guild_id !== GUILD || !(await staffAllowed(env, actor))) return reply({ type: 4, data: { content: "🔒 Esta função é exclusiva da Staff autorizada.", flags: 64 } });
   const channel = await findControlChannel(env, false);
   if (!channel || interaction.channel_id !== channel.id) return reply({ type: 4, data: { content: "Use os controles dentro de #controle-bunker.", flags: 64 } });
+  if (interaction.type === 3 && custom.startsWith("bctrl:stock:")) {
+    const requestedGroup = custom.split(":")[2];
+    // Compatibilidade com o botão antigo "Estoque • Insumos" ainda presente em painéis já publicados.
+    const group = requestedGroup === "insumos" ? "insumos1" : requestedGroup;
+    const items = STOCK_ITEMS.filter(item => item.group === group);
+    if (!items.length) return reply({ type: 4, data: { content: "Grupo de estoque inválido.", flags: 64 } });
+    return reply(modal("bctrl:submitstock:" + group, group === "estufa" ? "Estoque • Estufa" : group.startsWith("armas") ? "Estoque • Armas" : "Estoque • Insumos", items.map(item =>
+      input("stock_" + item.key, item.label + " • quantidade", "Digite a quantidade atual", 1, true, 12)
+    )));
+  }
   const stateChannel = await findStateChannel(env, false);
   if (!stateChannel) return reply({ type: 4, data: { content: "Armazenamento interno do Bunker não configurado. Execute /configurar-bunker-control.", flags: 64 } });
   const logChannel = await findLogChannel(env, false);
@@ -463,16 +473,6 @@ export async function handleBunkerControl(interaction, env) {
     input("vault", "Saldo atual do cofre (R$)", "Ex.: 1500000", 1, true, 18),
     input("stocknotes", "Observações do bunker", "Opcional", 2, false, 300)
   ]));
-  if (interaction.type === 3 && custom.startsWith("bctrl:stock:")) {
-    const requestedGroup = custom.split(":")[2];
-    // Compatibilidade com o botão antigo "Estoque • Insumos" ainda presente em painéis já publicados.
-    const group = requestedGroup === "insumos" ? "insumos1" : requestedGroup;
-    const items = STOCK_ITEMS.filter(item => item.group === group);
-    if (!items.length) return reply({ type: 4, data: { content: "Grupo de estoque inválido.", flags: 64 } });
-    return reply(modal("bctrl:submitstock:" + group, group === "estufa" ? "Estoque • Estufa" : "Estoque • Galpão", items.map(item =>
-      input("stock_" + item.key, item.label + " • quantidade", "Digite a quantidade atual", 1, true, 12)
-    )));
-  }
   if (interaction.type === 3 && custom.startsWith("bctrl:toggle:")) {
     const sector = custom.split(":")[2], p = state.productions[sector];
     if (!p || currentProgress(p) >= 100) return reply({ type: 4, data: { content: "Não existe produção ativa para pausar ou retomar.", flags: 64 } });
