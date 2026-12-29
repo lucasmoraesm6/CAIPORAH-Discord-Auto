@@ -525,7 +525,9 @@ export async function handleBunkerControl(interaction, env) {
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds);
     await publishPanel(env, channel.id, state, panelId);
     await publishPublicStatus(env, state);
-    await writeBunkerLog(env, logChannel?.id, { event: "💰 SALDO DO COFRE ATUALIZADO", actor, details: "Cofre: R$ " + vault + ". " + (state.stockNotes || "") });
+    // O Discord exige confirmação da interação em até 3 segundos. O status já foi salvo e sincronizado;
+    // o registro de auditoria é complementar e não deve atrasar a confirmação ao Staff.
+    if (logChannel?.id) writeBunkerLog(env, logChannel.id, { event: "💰 SALDO DO COFRE ATUALIZADO", actor, details: "Cofre: R$ " + vault + ". " + (state.stockNotes || "") }).catch(error => console.error("Falha ao registrar atualização do cofre:", error));
     return reply({ type: 4, data: { content: "💜 Saldo do cofre atualizado e status sincronizado.", flags: 64 } });
   }
   if (interaction.type === 5 && custom.startsWith("bctrl:submitstock:")) {
