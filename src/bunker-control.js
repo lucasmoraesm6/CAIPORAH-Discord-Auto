@@ -332,6 +332,14 @@ export async function configureBunkerControl(env) {
   const publicChannel = await findPublicStatusChannel(env, true);
   const logChannel = await findLogChannel(env, true);
   await styleAndReorderChannels(env, channel, stateChannel);
+  const ordered = await getChannels(env);
+  const currentControl = ordered.find(c => c.id === channel.id);
+  if (currentControl) {
+    const positioned = await api(env, "/channels/" + publicChannel.id, {
+      method: "PATCH", body: JSON.stringify({ position: currentControl.position + 1 })
+    });
+    if (!positioned.ok) throw new Error("Não consegui posicionar #status-do-bunker abaixo do controle.");
+  }
   const oldLoaded = await loadState(env, channel.id);
   const storedLoaded = await loadState(env, stateChannel.id);
   const loaded = storedLoaded.stateMessageIds.length ? storedLoaded : oldLoaded;
@@ -390,10 +398,11 @@ export async function handleBunkerControl(interaction, env) {
     if (p.paused) { p.paused = false; p.startedAt = Date.now(); }
     else { p.elapsedMs = (p.elapsedMs || 0) + Math.max(0, Date.now() - (p.startedAt || Date.now())); p.startedAt = null; p.paused = true; }
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds);
+    await publishPublicStatus(env, state);
     await writeBunkerLog(env, logChannel?.id, { event: p.paused ? "⏸️ PRODUÇÃO PAUSADA" : "▶️ PRODUÇÃO RETOMADA", sector: CATALOG[sector].label, product: p.product, quantity: p.quantity, actor, details: "Ação registrada pelo painel de controle." });
     return reply({ type: 7, data: panelPayload(state) });
   }
-  if (interaction.type === 3 && custom === "bctrl:refresh") return reply({ type: 7, data: panelPayload(state) });
+  if (interaction.type === 3 && custom === "bctrl:refresh") { await publishPublicStatus(env, state); return reply({ type: 7, data: panelPayload(state) }); }
   if (interaction.type === 3 && custom === "bctrl:orderstatus") {
     const order = (state.orders || []).find(o => o.id === interaction.data.values?.[0]);
     if (!order) return reply({ type: 4, data: { content: "Encomenda não encontrada.", flags: 64 } });
