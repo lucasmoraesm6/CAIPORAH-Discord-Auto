@@ -222,8 +222,15 @@ const CATALOG = {
   contrabando: { label: "GALPÃO • CONTRABANDO", emoji: "📦", products: ["Cigarro de Contrabando", "Muamba Eletrônica", "Réplicas de Grife", "Whisky Batizado", "Celulares", "Relógios"] }
 };
 const STOCK_ITEMS = [
-  // Estoque operacional: somente Erva. Insumos das facções e contrabando são mercadorias para venda.
-  { key: "erva", label: "Erva", group: "estufa" }
+  { key: "erva", label: "Erva", group: "estufa" },
+  { key: "chapa_aco", label: "Chapa de Aço", group: "insumos" },
+  { key: "latao", label: "Latão", group: "insumos" },
+  { key: "kit_gatilho", label: "Kit de Gatilho", group: "insumos" },
+  { key: "polvora", label: "Pólvora", group: "insumos" },
+  { key: "cano_usinado", label: "Cano Usinado", group: "insumos" },
+  { key: "disco_corte", label: "Disco de Corte", group: "insumos" },
+  { key: "eletronicos", label: "Eletrônicos", group: "insumos" },
+  { key: "gas_macarico", label: "Gás do Maçarico", group: "insumos" }
 ];
 function migrateState(state) {
   state.orders ||= []; state.history ||= []; state.nextOrder ||= 1; state.productions ||= {};
@@ -268,7 +275,8 @@ function panelPayload(state) {
   ]};
   const financeControls = { type: 1, components: [
     { type: 2, style: 1, label: "Atualizar cofre", custom_id: "bctrl:finance", emoji: { name: "💰" } },
-    { type: 2, style: 2, label: "Estoque • Erva", custom_id: "bctrl:stock:estufa", emoji: { name: "🌱" } }
+    { type: 2, style: 2, label: "Estoque • Erva", custom_id: "bctrl:stock:estufa", emoji: { name: "🌱" } },
+    { type: 2, style: 2, label: "Estoque • Insumos", custom_id: "bctrl:stock:insumos", emoji: { name: "🏭" } }
   ]};
   return {
     embeds: [{ title: "🏭 CAIPORAH INDUSTRIES  |  BUNKER CONTROL CENTER", description: "Central de operações • produção setorizada e encomendas\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO GERAL DO BUNKER**  " + (active ? "🟢 EM OPERAÇÃO" : "⚫ PARADO"), color: active ? 0x8B5CF6 : 0x6B7280,
@@ -291,7 +299,7 @@ function getField(data, id) {
   for (const row of data.components || []) { const c = row.component || row; if (c.custom_id === id) return String(c.value || "").trim(); }
   return "";
 }
-// Estoque operacional: somente Erva. Insumos das facções e contrabando ficam fora por serem destinados à venda.
+// Estoque operacional: Erva e insumos das facções. Mercadorias de contrabando continuam fora do estoque e são destinadas à venda.
 function stockSummary(state) {
   migrateState(state);
   const lines = STOCK_ITEMS.map(item => "• **" + item.label + ":** " + Number(state.stockItems[item.key] || 0));
