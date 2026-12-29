@@ -306,7 +306,7 @@ function stockSummary(state) {
   const total = STOCK_ITEMS.reduce((sum, item) => sum + Number(state.stockItems[item.key] || 0), 0);
   lines.push("**Total discriminado: " + total + "**");
   if (Number(state.stockLegacyQuantity || 0) > 0) lines.push("Registro anterior sem discriminação: " + Number(state.stockLegacyQuantity));
-  return lines.join("\\n").slice(0, 1024);
+  return lines.join("\n").slice(0, 1024);
 }
 function publicStatusPayload(state) {
   migrateState(state);
