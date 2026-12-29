@@ -27,7 +27,7 @@ async function syncBunkerChannelPermissions(env, channelId) {
   const overwrites = [
     { id: GUILD, type: 0, deny: "3072" },
     { id: brabos.id, type: 0, allow: "66560", deny: "2048" },
-    ...staff.map(r => ({ id: r.id, type: 0, allow: "85008" })),
+    ...staff.map(r => ({ id: r.id, type: 0, allow: "93200" })),
     ...(botId ? [{ id: botId, type: 1, allow: "85008" }] : [])
   ];
   const updated = await api(env, "/channels/" + channelId, {
@@ -78,7 +78,7 @@ async function findControlChannel(env, create = false) {
   const meRes = await api(env, "/users/@me");
   const me = meRes.ok ? await meRes.json() : null;
   const botId = me?.id || env.DISCORD_APP_ID;
-  const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "84992" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
+  const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "93200" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
   const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({ name: "🏭・controle-bunker", type: 0, parent_id: category.id, topic: "Central privada da Staff • produção, progresso e encomendas do Bunker.", permission_overwrites: overwrites }) });
   if (!made.ok) throw new Error("Não consegui criar #controle-bunker. Confira a permissão Gerenciar Canais do bot.");
   return made.json();
@@ -101,7 +101,7 @@ async function findPublicStatusChannel(env, create = false) {
   const overwrites = [
     { id: GUILD, type: 0, deny: "1024" },
     { id: brabos.id, type: 0, allow: "66560" },
-    ...staff.map(r => ({ id: r.id, type: 0, allow: "66560" })),
+    ...staff.map(r => ({ id: r.id, type: 0, allow: "93200" })),
     ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])
   ];
   const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({
@@ -222,15 +222,8 @@ const CATALOG = {
   contrabando: { label: "GALPÃO • CONTRABANDO", emoji: "📦", products: ["Cigarro de Contrabando", "Muamba Eletrônica", "Réplicas de Grife", "Whisky Batizado", "Celulares", "Relógios"] }
 };
 const STOCK_ITEMS = [
-  { key: "erva", label: "Erva", group: "estufa" },
-  { key: "chapaAco", label: "Chapa de Aço", group: "galpao1" },
-  { key: "latao", label: "Latão", group: "galpao1" },
-  { key: "kitGatilho", label: "Kit de Gatilho", group: "galpao1" },
-  { key: "polvora", label: "Pólvora", group: "galpao1" },
-  { key: "canoUsinado", label: "Cano Usinado", group: "galpao2" },
-  { key: "discoCorte", label: "Disco de Corte", group: "galpao2" },
-  { key: "eletronicos", label: "Eletrônicos", group: "galpao2" },
-  { key: "gasMacarico", label: "Gás do Maçarico", group: "galpao2" }
+  // Estoque operacional: somente Erva. Insumos das facções e contrabando são mercadorias para venda.
+  { key: "erva", label: "Erva", group: "estufa" }
 ];
 function migrateState(state) {
   state.orders ||= []; state.history ||= []; state.nextOrder ||= 1; state.productions ||= {};
@@ -275,9 +268,7 @@ function panelPayload(state) {
   ]};
   const financeControls = { type: 1, components: [
     { type: 2, style: 1, label: "Atualizar cofre", custom_id: "bctrl:finance", emoji: { name: "💰" } },
-    { type: 2, style: 2, label: "Estoque • Estufa", custom_id: "bctrl:stock:estufa", emoji: { name: "🌱" } },
-    { type: 2, style: 2, label: "Estoque • Galpão 1", custom_id: "bctrl:stock:galpao1", emoji: { name: "🏭" } },
-    { type: 2, style: 2, label: "Estoque • Galpão 2", custom_id: "bctrl:stock:galpao2", emoji: { name: "📦" } }
+    { type: 2, style: 2, label: "Estoque • Erva", custom_id: "bctrl:stock:estufa", emoji: { name: "🌱" } }
   ]};
   return {
     embeds: [{ title: "🏭 CAIPORAH INDUSTRIES  |  BUNKER CONTROL CENTER", description: "Central de operações • produção setorizada e encomendas\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO GERAL DO BUNKER**  " + (active ? "🟢 EM OPERAÇÃO" : "⚫ PARADO"), color: active ? 0x8B5CF6 : 0x6B7280,
@@ -300,13 +291,12 @@ function getField(data, id) {
   for (const row of data.components || []) { const c = row.component || row; if (c.custom_id === id) return String(c.value || "").trim(); }
   return "";
 }
-// Estoque operacional: somente Erva e insumos das facções; itens de venda ficam fora.
+// Estoque operacional: somente Erva. Insumos das facções e contrabando ficam fora por serem destinados à venda.
 function stockSummary(state) {
   migrateState(state);
   const lines = STOCK_ITEMS.map(item => "• **" + item.label + ":** " + Number(state.stockItems[item.key] || 0));
   const total = STOCK_ITEMS.reduce((sum, item) => sum + Number(state.stockItems[item.key] || 0), 0);
   lines.push("**Total discriminado: " + total + "**");
-  if (Number(state.stockLegacyQuantity || 0) > 0) lines.push("Registro anterior sem discriminação: " + Number(state.stockLegacyQuantity));
   return lines.join("\n").slice(0, 1024);
 }
 function publicStatusPayload(state) {
