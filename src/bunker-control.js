@@ -515,7 +515,7 @@ export async function handleBunkerControl(interaction, env) {
     for (const item of items) {
       const raw = getField(interaction.data, "stock_" + item.key);
       const amount = Number(raw);
-      if (!/^\\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount < 0)
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount < 0)
         return reply({ type: 4, data: { content: "Informe quantidades inteiras e não negativas para todos os itens.", flags: 64 } });
       state.stockItems[item.key] = amount;
       values.push(item.label + ": " + amount);
