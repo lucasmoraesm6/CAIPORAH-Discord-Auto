@@ -223,14 +223,14 @@ const CATALOG = {
 };
 const STOCK_ITEMS = [
   { key: "erva", label: "Erva", group: "estufa" },
-  { key: "chapa_aco", label: "Chapa de Aço", group: "insumos" },
-  { key: "latao", label: "Latão", group: "insumos" },
-  { key: "kit_gatilho", label: "Kit de Gatilho", group: "insumos" },
-  { key: "polvora", label: "Pólvora", group: "insumos" },
-  { key: "cano_usinado", label: "Cano Usinado", group: "insumos" },
-  { key: "disco_corte", label: "Disco de Corte", group: "insumos" },
-  { key: "eletronicos", label: "Eletrônicos", group: "insumos" },
-  { key: "gas_macarico", label: "Gás do Maçarico", group: "insumos" }
+  { key: "chapa_aco", label: "Chapa de Aço", group: "insumos1" },
+  { key: "latao", label: "Latão", group: "insumos1" },
+  { key: "kit_gatilho", label: "Kit de Gatilho", group: "insumos1" },
+  { key: "polvora", label: "Pólvora", group: "insumos1" },
+  { key: "cano_usinado", label: "Cano Usinado", group: "insumos2" },
+  { key: "disco_corte", label: "Disco de Corte", group: "insumos2" },
+  { key: "eletronicos", label: "Eletrônicos", group: "insumos2" },
+  { key: "gas_macarico", label: "Gás do Maçarico", group: "insumos2" }
 ];
 function migrateState(state) {
   state.orders ||= []; state.history ||= []; state.nextOrder ||= 1; state.productions ||= {};
@@ -276,7 +276,8 @@ function panelPayload(state) {
   const financeControls = { type: 1, components: [
     { type: 2, style: 1, label: "Atualizar cofre", custom_id: "bctrl:finance", emoji: { name: "💰" } },
     { type: 2, style: 2, label: "Estoque • Erva", custom_id: "bctrl:stock:estufa", emoji: { name: "🌱" } },
-    { type: 2, style: 2, label: "Estoque • Insumos", custom_id: "bctrl:stock:insumos", emoji: { name: "🏭" } }
+    { type: 2, style: 2, label: "Insumos • Parte 1", custom_id: "bctrl:stock:insumos1", emoji: { name: "🏭" } },
+    { type: 2, style: 2, label: "Insumos • Parte 2", custom_id: "bctrl:stock:insumos2", emoji: { name: "🔩" } }
   ]};
   return {
     embeds: [{ title: "🏭 CAIPORAH INDUSTRIES  |  BUNKER CONTROL CENTER", description: "Central de operações • produção setorizada e encomendas\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n**SITUAÇÃO GERAL DO BUNKER**  " + (active ? "🟢 EM OPERAÇÃO" : "⚫ PARADO"), color: active ? 0x8B5CF6 : 0x6B7280,
