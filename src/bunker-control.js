@@ -223,7 +223,7 @@ function panelPayload(state) {
   const completed = state.orders.filter(o => o.status === "entregue").length;
   const activeOrders = state.orders.filter(o => !["entregue", "cancelado"].includes(o.status)).slice(0, 25);
   const selectOptions = activeOrders.length ? activeOrders.map(o => ({ label: (o.id + " • " + o.product).slice(0, 100), value: o.id, description: (o.customer + " • " + statusLabel(o.status)).slice(0, 100) })) : [{ label: "Nenhuma encomenda cadastrada", value: "none" }];
-  const productRows = Object.entries(CATALOG).map(([key, meta]) => ({ type: 1, components: [{ type: 3, custom_id: "bctrl:product:" + key, placeholder: "Selecionar mercadoria • " + meta.label, min_values: 1, max_values: 1, options: meta.products.map((p, i) => ({ label: p, value: String(i), description: "Iniciar produção na área " + meta.label.slice(0, 80) })) }] }));
+  const productRows = [{ type: 1, components: [{ type: 3, custom_id: "bctrl:product", placeholder: "Selecionar mercadoria • escolha o setor e produto", min_values: 1, max_values: 1, options: Object.entries(CATALOG).flatMap(([key, meta]) => meta.products.map((p, i) => ({ label: p, value: key + ":" + i, description: meta.label.slice(0, 90) + " • iniciar produção" }))) }] }];
   const controls = { type: 1, components: [
     ...Object.entries(CATALOG).map(([key]) => ({ type: 2, style: productions[key]?.paused ? 3 : 2, label: (productions[key]?.paused ? "Retomar " : "Pausar ") + (key === "estufa" ? "Estufa" : key === "insumos" ? "Insumos" : "Contrabando"), custom_id: "bctrl:toggle:" + key, disabled: !productions[key] || currentProgress(productions[key], now) >= 100 })),
     { type: 2, style: 1, label: "Nova encomenda", custom_id: "bctrl:order", emoji: { name: "📦" } },
@@ -304,7 +304,11 @@ async function publishPublicStatus(env, state, knownChannelId) {
 async function publishPanel(env, channelId, state, panelMessageId) {
   const payload = panelPayload(state);
   const r = panelMessageId ? await api(env, "/channels/" + channelId + "/messages/" + panelMessageId, { method: "PATCH", body: JSON.stringify(payload) }) : await api(env, "/channels/" + channelId + "/messages", { method: "POST", body: JSON.stringify(payload) });
-  if (!r.ok) throw new Error("Não consegui publicar/atualizar o painel visual do Bunker.");
+  if (!r.ok) {
+    const detail = await r.text();
+    console.error("Bunker panel publish failed:", r.status, detail);
+    throw new Error("Não consegui publicar/atualizar o painel visual do Bunker (Discord HTTP " + r.status + "). " + detail.slice(0, 700));
+  }
   return (await r.json()).id;
 }
 async function styleAndReorderChannels(env, channel, stateChannel) {
@@ -369,8 +373,10 @@ export async function handleBunkerControl(interaction, env) {
   const loaded = await loadState(env, stateChannel.id), state = loaded.state;
   const panelLoaded = await loadState(env, channel.id);
   const panel = panelLoaded.list.find(m => (m.embeds || []).some(e => e.footer?.text?.includes(PANEL_MARK))), panelId = panel?.id;
-  if (interaction.type === 3 && custom.startsWith("bctrl:product:")) {
-    const sector = custom.split(":")[2], index = Number(interaction.data.values?.[0]), product = CATALOG[sector]?.products[index];
+  if (interaction.type === 3 && (custom === "bctrl:product" || custom.startsWith("bctrl:product:"))) {
+    const selected = interaction.data.values?.[0] || "";
+    const [sector, rawIndex] = custom === "bctrl:product" ? selected.split(":") : [custom.split(":")[2], selected];
+    const index = Number(rawIndex), product = CATALOG[sector]?.products[index];
     if (!product) return reply({ type: 4, data: { content: "Mercadoria inválida para este setor.", flags: 64 } });
     return reply(modal("bctrl:submitprod:" + sector + ":" + index, "Iniciar • " + product.slice(0, 35), [
     input("hours", "Duração • horas", "Ex.: 2 (zero se não precisar)", 1, false, 3),
