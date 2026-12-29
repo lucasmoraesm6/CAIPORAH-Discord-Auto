@@ -455,7 +455,9 @@ export async function handleBunkerControl(interaction, env) {
     input("stocknotes", "Observações do bunker", "Opcional", 2, false, 300)
   ]));
   if (interaction.type === 3 && custom.startsWith("bctrl:stock:")) {
-    const group = custom.split(":")[2];
+    const requestedGroup = custom.split(":")[2];
+    // Compatibilidade com o botão antigo "Estoque • Insumos" ainda presente em painéis já publicados.
+    const group = requestedGroup === "insumos" ? "insumos1" : requestedGroup;
     const items = STOCK_ITEMS.filter(item => item.group === group);
     if (!items.length) return reply({ type: 4, data: { content: "Grupo de estoque inválido.", flags: 64 } });
     return reply(modal("bctrl:submitstock:" + group, group === "estufa" ? "Estoque • Estufa" : "Estoque • Galpão", items.map(item =>
@@ -517,7 +519,9 @@ export async function handleBunkerControl(interaction, env) {
     return reply({ type: 4, data: { content: "💜 Saldo do cofre atualizado e status sincronizado.", flags: 64 } });
   }
   if (interaction.type === 5 && custom.startsWith("bctrl:submitstock:")) {
-    const group = custom.split(":")[2];
+    const requestedGroup = custom.split(":")[2];
+    // Compatibilidade com o botão antigo "Estoque • Insumos" ainda presente em painéis já publicados.
+    const group = requestedGroup === "insumos" ? "insumos1" : requestedGroup;
     const items = STOCK_ITEMS.filter(item => item.group === group);
     if (!items.length) return reply({ type: 4, data: { content: "Grupo de estoque inválido.", flags: 64 } });
     const values = [];
