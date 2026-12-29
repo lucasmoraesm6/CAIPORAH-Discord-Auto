@@ -219,7 +219,7 @@ async function saveState(env, channelId, state, stateMessageIds = []) {
 const CATALOG = {
   estufa: { label: "ESTUFA", emoji: "🌱", products: ["Cogumelo Gourmet", "Morango Hidropônico", "Erva", "Orquídea", "Café Especial", "Muda Rara"] },
   insumos: { label: "GALPÃO • INSUMOS DAS FACÇÕES", emoji: "🏭", products: ["Chapa de Aço", "Latão", "Kit de Gatilho", "Pólvora", "Cano Usinado", "Disco de Corte", "Eletrônicos", "Gás do Maçarico"] },
-  contrabando: { label: "GALPÃO • CONTRABANDO", emoji: "📦", products: ["Cigarro de Contrabando", "Muamba Eletrônica", "Réplicas de Grife", "Whisky Batizado", "Celulares", "Relógios"] }
+  contrabando: { label: "GALPÃO • CONTRABANDO", emoji: "📦", products: ["Cigarro de Contrabando", "Muamba Eletrônica", "Réplicas de Grife", "Whisky Batizado", "Celulares e Relógios"] }
 };
 const STOCK_ITEMS = [
   { key: "erva", label: "Erva", group: "estufa" },
