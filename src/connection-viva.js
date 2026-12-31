@@ -81,6 +81,7 @@ async function setup(env, guildId) {
   const panel = await ensureText(env, guildId, channels, category.id, "conexao-viva", "Central de encontros CAIPORAH • acesso exclusivo ao cargo Membro.", base);
   const privateOverwrites = [
     { id: guildId, type: 0, deny: VIEW },
+    { id: memberRole.id, type: 0, deny: VIEW },
     ...(staffRole ? [{ id: staffRole.id, type: 0, allow: SEND }] : []),
     ...(founderRole ? [{ id: founderRole.id, type: 0, allow: SEND }] : []),
     ...(gd?.owner_id ? [{ id: gd.owner_id, type: 1, allow: SEND }] : []),
@@ -222,7 +223,7 @@ async function handle(interaction, env) {
     const sessionId = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
     const allowed = [
       { id: guildId, type: 0, deny: VIEW },
-      { id: memberRole.id, type: 0, allow: VIEW },
+      { id: memberRole.id, type: 0, deny: VIEW },
       ...participants.map(p => ({ id: p.userId, type: 1, allow: "3146752" })),
       ...(staffRole ? [{ id: staffRole.id, type: 0, allow: VOICE }] : []),
       ...(founderRole ? [{ id: founderRole.id, type: 0, allow: VOICE }] : [])
@@ -230,8 +231,8 @@ async function handle(interaction, env) {
     const room = await createChannel(env, guildId, { name: "🎧 " + activityId + "-" + sessionId.slice(0, 4), type: 2, parent_id: cat.id, user_limit: 5, permission_overwrites: allowed });
     const textOverwrites = [
       { id: guildId, type: 0, deny: VIEW },
-      { id: memberRole.id, type: 0, allow: VIEW },
-      ...participants.map(p => ({ id: p.userId, type: 1, allow: SEND })),
+      { id: memberRole.id, type: 0, deny: VIEW },
+      ...participants.map(p => ({ id: p.userId, type: 1, allow: "68608" })),
       ...(staffRole ? [{ id: staffRole.id, type: 0, allow: SEND }] : []),
       ...(founderRole ? [{ id: founderRole.id, type: 0, allow: SEND }] : [])
     ];
