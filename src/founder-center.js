@@ -190,11 +190,16 @@ async function ensureAutoMod(env, roles, channels) {
   const definitions = [
     { name: "CAIPORAH • Anti-spam", event_type: 1, trigger_type: 3, trigger_metadata: {}, actions },
     { name: "CAIPORAH • Anti-menção em massa", event_type: 1, trigger_type: 5, trigger_metadata: { mention_total_limit: 5, mention_raid_protection_enabled: true }, actions },
-    { name: "CAIPORAH • Filtro de conteúdo nocivo", event_type: 1, trigger_type: 4, trigger_metadata: { presets: [1, 2, 3], allow_list: [] }, actions }
+    { name: "CAIPORAH • Filtro de conteúdo nocivo", event_type: 1, trigger_type: 4, trigger_metadata: { presets: [2, 3], allow_list: [] }, actions }
   ];
   const results = [];
   for (const definition of definitions) {
     const found = existing.find(r => r.name === definition.name);
+    const conflict = !found && existing.find(r => r.trigger_type === definition.trigger_type);
+    if (conflict) {
+      results.push({ ...conflict, _preservedExisting: true });
+      continue;
+    }
     const payload = { ...definition, enabled: true, exempt_roles: exemptRoles };
     const result = found
       ? await api(env, "/guilds/" + GUILD_ID + "/auto-moderation/rules/" + found.id, { method: "PATCH", body: JSON.stringify(payload) })
@@ -238,7 +243,7 @@ export async function handleFounderCenter(interaction, env) {
     if (command === "fundador-moderacao" || customId === "fc:moderation") {
       const result = await ensureAutoMod(env, auth.roles, auth.channels);
       return reply(ephemeral("🤖 **Proteção automática configurada!**\n\n" +
-        result.map(r => "• " + r.name + " — " + (r.enabled ? "ativa" : "criada")).join("\n") +
+        result.map(r => "• " + r.name + " — " + (r._preservedExisting ? "regra existente preservada" : r.enabled ? "ativa" : "criada")).join("\n") +
         "\n\nO Discord agora bloqueia spam, excesso de menções e conteúdo nocivo. Staff e Fundador estão isentos. Confira as regras em Configurações do Servidor → Moderação → AutoMod."));
     }
   } catch (error) {
