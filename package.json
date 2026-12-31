@@ -7,7 +7,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "register": "node scripts/register-commands.mjs",
-    "test": "node --check src/index.js && node --check src/bunker.js && node --check src/bunker-control.js && node --check scripts/register-commands.mjs"
+    "test": "node --check src/index.js && node --check src/entry.js && node --check src/founder-center.js && node --check src/bunker.js && node --check src/bunker-control.js && node --check scripts/register-commands.mjs"
   },
   "dependencies": {
     "discord-interactions": "^4.3.0"
