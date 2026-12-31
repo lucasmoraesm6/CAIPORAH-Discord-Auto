@@ -24,9 +24,23 @@ Este projeto usa **Discord Interactions + Cloudflare Workers**. Assim, não prec
 
 `https://caiporah-discord-auto.caiporah.workers.dev`
 
-## Comandos
+## Comandos principais
 
-- `/solicitar`: abre o formulário de entrada. A equipe recebe botões para aprovar ou rejeitar; ao aprovar, o bot atribui o cargo configurado.
+- `/solicitar`: abre a solicitação de certificação Brabos RP.
+- `/criar-os-brabos`: repara e protege as permissões da categoria Brabos RP.
+- `/configurar-comunidade`: organiza a comunidade e verifica o painel de certificação.
+- `/configurar-verificacao-criadores`: configura o fluxo de selo de criador.
+- `/configurar-bunker`: configura o recrutamento do BUNKER.
+- `/configurar-bunker-control`: configura produção, estoque, cofre, encomendas e status.
+- `/fundador-ajuda`, `/fundador-listar`, `/fundador-cargos`, `/fundador-canais`: ferramentas administrativas.
+- `/fundador-status`: diagnóstico rápido de cargos, canais e comandos essenciais.
+- `/fundador-auditar`: auditoria detalhada e correções seguras.
+
+Os comandos administrativos do Fundador devem ser usados em `#comandos-fundador`. A exclusão automática de categorias foi desativada para evitar remoções acidentais.
+
+## Validação
+
+Execute `npm test` para verificar a sintaxe dos módulos antes da publicação.
 
 ## Privacidade
 

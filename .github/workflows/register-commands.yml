@@ -3,6 +3,10 @@ name: Registrar comandos do Discord
 on:
   push:
     branches: [main]
+    paths:
+      - "scripts/register-commands.mjs"
+      - "package.json"
+      - ".github/workflows/register-commands.yml"
   workflow_dispatch:
 
 jobs:
@@ -13,7 +17,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Registrar /solicitar
+      - name: Validar sintaxe JavaScript
+        run: npm test
+      - name: Registrar comandos do servidor
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           DISCORD_APP_ID: "1522474925666074624"

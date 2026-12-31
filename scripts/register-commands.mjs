@@ -9,7 +9,7 @@ if (!token || !appId || !guildId) {
 
 const commands = [
   { name: "solicitar", description: "Preencher solicitação para entrar na comunidade CAIPORAH" },
-  { name: "criar-os-brabos", description: "Criar a categoria Os Brabos com canais privados para membros" },
+  { name: "criar-os-brabos", description: "Reparar e proteger o acesso à categoria Brabos RP" },
   { name: "configurar-fundador", description: "Criar a categoria e o canal privado do Fundador" },
   { name: "configurar-comunidade", description: "Organizar canais, publicar introduções e painel de certificação" },
   { name: "configurar-verificacao-criadores", description: "Criar painel visual e canais de verificação de criadores" },
@@ -20,7 +20,7 @@ const commands = [
   { name: "fundador-cargos", description: "Listar os cargos do servidor e seus IDs" },
   { name: "fundador-canais", description: "Ver um resumo da estrutura de canais" },
   { name: "fundador-auditar", description: "Auditar e corrigir problemas do servidor e enviar log privado ao Fundador" },
-  { name: "fundador-excluir-categorias", description: "Excluir categorias e todos os canais listados para limpeza visual" }
+  { name: "fundador-status", description: "Verificar rapidamente os módulos e a estrutura essencial do CAIPORAH" },
 ];
 
 const response = await fetch(

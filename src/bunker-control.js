@@ -375,6 +375,15 @@ async function publishPanel(env, channelId, state, panelMessageId) {
   }
   return (await r.json()).id;
 }
+async function syncBunkerViews(env, channelId, state, panelMessageId) {
+  const failures = [];
+  try { await publishPanel(env, channelId, state, panelMessageId); }
+  catch (error) { failures.push("painel privado: " + (error.message || String(error))); }
+  try { await publishPublicStatus(env, state); }
+  catch (error) { failures.push("status público: " + (error.message || String(error))); }
+  if (failures.length) console.error("Bunker state saved, view sync pending:", failures.join(" | "));
+  return failures;
+}
 async function styleAndReorderChannels(env, channel, stateChannel) {
   const list = await getChannels(env);
   const control = list.find(c => c.id === channel.id);
@@ -532,12 +541,10 @@ export async function handleBunkerControl(interaction, env) {
     state.vaultBalance = vault;
     state.stockNotes = getField(interaction.data, "stocknotes").slice(0, 300);
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds);
-    await publishPanel(env, channel.id, state, panelId);
-    await publishPublicStatus(env, state);
-    // O Discord exige confirmação da interação em até 3 segundos. O status já foi salvo e sincronizado;
-    // o registro de auditoria é complementar e não deve atrasar a confirmação ao Staff.
+    const syncFailures = await syncBunkerViews(env, channel.id, state, panelId);
+    // A gravação é a operação principal. Uma falha visual não deve informar falsamente que o saldo não foi salvo.
     if (logChannel?.id) writeBunkerLog(env, logChannel.id, { event: "💰 SALDO DO COFRE ATUALIZADO", actor, details: "Cofre: R$ " + vault + ". " + (state.stockNotes || "") }).catch(error => console.error("Falha ao registrar atualização do cofre:", error));
-    return reply({ type: 4, data: { content: "💜 Saldo do cofre atualizado e status sincronizado.", flags: 64 } });
+    return reply({ type: 4, data: { content: "💜 Saldo do cofre salvo." + (syncFailures.length ? " A atualização visual ficou pendente e será tentada novamente automaticamente." : " Painéis sincronizados."), flags: 64 } });
   }
   if (interaction.type === 5 && custom.startsWith("bctrl:submitstock:")) {
     const requestedGroup = custom.split(":")[2];
@@ -556,10 +563,9 @@ export async function handleBunkerControl(interaction, env) {
     }
     state.stockQuantity = STOCK_ITEMS.reduce((sum, item) => sum + Number(state.stockItems[item.key] || 0), 0);
     await saveState(env, stateChannel.id, state, loaded.stateMessageIds);
-    await publishPanel(env, channel.id, state, panelId);
-    await publishPublicStatus(env, state);
+    const syncFailures = await syncBunkerViews(env, channel.id, state, panelId);
     if (logChannel?.id) writeBunkerLog(env, logChannel.id, { event: "📦 ESTOQUE ATUALIZADO", actor, details: values.join(" • ") }).catch(error => console.error("Falha ao registrar atualização do estoque:", error));
-    return reply({ type: 4, data: { content: "📦 Estoque atualizado: " + values.join(" • ") + ". O status foi sincronizado.", flags: 64 } });
+    return reply({ type: 4, data: { content: "📦 Estoque salvo: " + values.join(" • ") + "." + (syncFailures.length ? " A atualização visual ficou pendente e será tentada novamente automaticamente." : " Painéis sincronizados."), flags: 64 } });
   }
   if (interaction.type === 5 && custom === "bctrl:submitadjust") {
     const value = Number(getField(interaction.data, "percent"));

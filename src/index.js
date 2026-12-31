@@ -316,7 +316,8 @@ async function founderCommand(interaction, env, command) {
         "`/fundador-listar` — lista categorias e canais.",
         "`/fundador-cargos` — lista cargos e IDs.",
         "`/fundador-canais` — resumo da estrutura de canais.",
-        "`/fundador-auditar` — audita e corrige permissões seguras, enviando relatório privado."
+        "`/fundador-auditar` — audita e corrige permissões seguras, enviando relatório privado.",
+        "`/fundador-status` — verifica os módulos e a estrutura essencial do CAIPORAH."
       ].join("\n")
     }] } });
   }
@@ -330,6 +331,38 @@ async function founderCommand(interaction, env, command) {
     return json({ type: 4, data: { flags: 64, embeds: chunks.slice(0, 4).map((description, i) => ({
       title: `Cargos do servidor (${i + 1}/${Math.min(chunks.length, 4)})`, color: 0x8B5CF6, description
     })) } });
+  }
+
+  if (command === "fundador-status") {
+    const roleNames = ["Fundador", "Staff", "Membro", "Brabos RP"];
+    const missingRoles = roleNames.filter(name => !roles.some(r => r.name.toLowerCase() === name.toLowerCase()));
+    const channelSpecs = [
+      ["Controle do Bunker", c => c.type === 0 && normalizeName(c.name) === "controlebunker"],
+      ["Status do Bunker", c => c.type === 0 && normalizeName(c.name) === "statusdobunker"],
+      ["Dados internos do Bunker", c => c.type === 0 && normalizeName(c.name) === "bunkerdadosinternos"],
+      ["Logs de produção", c => c.type === 0 && normalizeName(c.name) === "logsproducao"],
+      ["Revisão de certificação", c => c.type === 0 && /certific/.test(normalizeName(c.name)) && /analise|equipe|staff/.test(normalizeName(c.name))]
+    ];
+    const missingChannels = channelSpecs.filter(([, test]) => !channels.some(test)).map(([name]) => name);
+    const appId = env.DISCORD_APP_ID || "1522474925666074624";
+    const commandsRes = await discord(env, `/applications/${appId}/guilds/${guildId}/commands`);
+    const commandCount = commandsRes.ok ? (await commandsRes.json()).length : null;
+    const fields = [
+      { name: "Cargos essenciais", value: missingRoles.length ? "⚠️ Ausentes: " + missingRoles.join(", ") : "✅ Todos encontrados", inline: false },
+      { name: "Canais operacionais", value: missingChannels.length ? "⚠️ Ausentes: " + missingChannels.join(", ") : "✅ Todos encontrados", inline: false },
+      { name: "Comandos de barra", value: commandCount === null ? "⚠️ Não foi possível consultar os comandos." : "✅ " + commandCount + " comandos registrados", inline: true },
+      { name: "Estrutura do servidor", value: roles.length + " cargos • " + channels.filter(c => c.type !== 4).length + " canais • " + channels.filter(c => c.type === 4).length + " categorias", inline: true }
+    ];
+    return json({ type: 4, data: { flags: 64, embeds: [{
+      title: "🩺 CAIPORAH • Diagnóstico rápido",
+      description: missingRoles.length || missingChannels.length || commandCount === null
+        ? "Foram encontrados pontos que merecem conferência. Use /fundador-auditar para uma análise detalhada."
+        : "Estrutura essencial localizada. Use /fundador-auditar para conferir permissões e integridade.",
+      color: missingRoles.length || missingChannels.length || commandCount === null ? 0xEAB308 : 0x22C55E,
+      fields,
+      footer: { text: "CAIPORAH BOT • Diagnóstico somente leitura" },
+      timestamp: new Date().toISOString()
+    }] } });
   }
 
   const categories = channels.filter(c => c.type === 4).sort((a,b) => a.position-b.position);
@@ -414,7 +447,7 @@ async function runFounderAudit(env, guildId, actorId) {
     try { await createBrabosCategory(env, guildId); repairs.push('Categoria Brabos RP e canais internos protegidos: acesso somente para Brabos RP aprovado e Staff; Membro bloqueado.'); }
     catch (e) { errors.push("Correção Brabos RP: " + (e.message || String(e))); }
   }
-  const expectedCommands = ["solicitar","criar-os-brabos","configurar-fundador","configurar-comunidade","configurar-verificacao-criadores","configurar-bunker","fundador-ajuda","fundador-listar","fundador-cargos","fundador-canais","fundador-auditar"];
+  const expectedCommands = ["solicitar","criar-os-brabos","configurar-fundador","configurar-comunidade","configurar-verificacao-criadores","configurar-bunker","configurar-bunker-control","fundador-ajuda","fundador-listar","fundador-cargos","fundador-canais","fundador-auditar","fundador-status"];
   const appId = env.DISCORD_APP_ID || "1522474925666074624";
   const cmdRes = await discord(env, `/applications/${appId}/guilds/${guildId}/commands`);
   if (cmdRes.ok) {
@@ -879,7 +912,7 @@ async function handleInteraction(interaction, env) {
     }
   }
 
-  if (interaction.type === 2 && ["fundador-ajuda", "fundador-listar", "fundador-cargos", "fundador-canais", "fundador-auditar", "fundador-excluir-categorias"].includes(interaction.data.name)) {
+  if (interaction.type === 2 && ["fundador-ajuda", "fundador-listar", "fundador-cargos", "fundador-canais", "fundador-auditar", "fundador-status"].includes(interaction.data.name)) {
     try {
         if (interaction.data.name === "fundador-auditar") {
           const guildId = interaction.guild_id;
@@ -920,41 +953,8 @@ async function handleInteraction(interaction, env) {
     return json(modalResponse());
   }
 
-  if (interaction.type === 3 && interaction.data.custom_id.startsWith("founder:delete-categories:")) {
-    const guildId = interaction.guild_id;
-    const actorId = interaction.member?.user?.id;
-    if (guildId !== "1579525325849763842" || !actorId || !(await isFounderOrOwner(env, guildId, actorId)) || !(await inFounderCommandsChannel(env, guildId, interaction.channel_id))) {
-      return json({ type: 4, data: { content: "Ação exclusiva do Fundador em #comandos-fundador.", flags: 64 } });
-    }
-    if (interaction.data.custom_id.endsWith(":cancel")) {
-      return json({ type: 7, data: { content: "Exclusão cancelada.", embeds: [], components: [] } });
-    }
-    const targets = ["1586855274390618193","1586856859053326508","1586856859992723456","1586856860819005653","1579910181092069406","1579907321549688902"];
-    const listRes = await discord(env, `/guilds/${guildId}/channels`);
-    if (!listRes.ok) return json({ type: 4, data: { content: "Falha ao consultar categorias. Nada foi excluído.", flags: 64 } });
-    const current = await listRes.json();
-    const categories = targets.map(id => current.find(c => c.id === id && c.type === 4)).filter(Boolean);
-    const deleted = [], errors = [];
-    for (const cat of categories) {
-      const children = current.filter(c => c.parent_id === cat.id);
-      for (const child of children) {
-        const del = await discord(env, `/channels/${child.id}`, { method: "DELETE" });
-        if (del.ok || del.status === 204) deleted.push(child.name + " (" + child.id + ")");
-        else errors.push(child.name + " (" + child.id + ") HTTP " + del.status);
-      }
-      if (children.every(ch => deleted.some(x => x.endsWith("(" + ch.id + ")")))) {
-        const delCat = await discord(env, `/channels/${cat.id}`, { method: "DELETE" });
-        if (delCat.ok || delCat.status === 204) deleted.push("Categoria " + cat.name + " (" + cat.id + ")");
-        else errors.push("Categoria " + cat.name + " HTTP " + delCat.status);
-      } else errors.push("Categoria " + cat.name + " mantida porque nem todos os canais foram excluídos.");
-    }
-    const missing = targets.filter(id => !categories.some(c => c.id === id));
-    const logRes = await discord(env, `/guilds/${guildId}/channels`);
-    const logChannels = logRes.ok ? await logRes.json() : [];
-    const logCat = logChannels.find(c => c.type === 4 && c.name.toLowerCase() === "fundador");
-    const logChannel = logCat && logChannels.find(c => c.parent_id === logCat.id && c.name === "logs-fundador");
-    if (logChannel) await discord(env, `/channels/${logChannel.id}/messages`, { method: "POST", body: JSON.stringify({ content: "**LOG • LIMPEZA DE CATEGORIAS**\nExecutado por <@" + actorId + ">\n\n**Excluídos:**\n" + (deleted.length ? deleted.map(x => "• " + x).join("\n") : "Nenhum") + "\n\n**Falhas:**\n" + (errors.length ? errors.map(x => "• " + x).join("\n") : "Nenhuma") + "\n\n**IDs não encontrados:** " + (missing.join(", ") || "Nenhum") }) });
-    return json({ type: 7, data: { content: "Limpeza finalizada. Itens excluídos: " + deleted.length + ". Falhas: " + errors.length + ".", embeds: [], components: [] } });
+  if (interaction.type === 3 && (interaction.data?.custom_id || "").startsWith("founder:delete-categories:")) {
+    return json({ type: 4, data: { content: "🛡️ A exclusão automática de categorias foi desativada para proteger a estrutura e os dados do servidor.", flags: 64 } });
   }
 
   if (interaction.type === 3 && interaction.data.custom_id === "certification:open") {
@@ -1016,121 +1016,53 @@ async function handleInteraction(interaction, env) {
     return json({ type: 4, data: { content: "Solicitação enviada! Aguarde a análise da equipe. 💜", flags: 64 } });
   }
 
-  // Botão de aceite das regras: preserva o botão já publicado, sem exigir novo painel ou custom_id específico.
+  // Só concede Membro quando o botão clicado no canal de regras tem rótulo explícito de aceite.
   if (interaction.type === 3 && interaction.guild_id === "1579525325849763842" && interaction.channel_id) {
-    const clickedChannel = await discord(env, "/channels/" + interaction.channel_id);
-    if (clickedChannel.ok) {
-      const channel = await clickedChannel.json();
-      if (channel.guild_id === interaction.guild_id && normalizeName(channel.name).includes("regras")) {
-        const userId = interaction.member?.user?.id || interaction.user?.id;
-        if (!userId) return json({ type: 4, data: { content: "Não consegui identificar sua conta. Tente novamente.", flags: 64 } });
-        let memberRoleId;
-        try { memberRoleId = await getRoleIdByName(env, interaction.guild_id, "Membro"); }
-        catch (error) { return json({ type: 4, data: { content: error.message || 'Cargo "Membro" não encontrado.', flags: 64 } }); }
-        const assigned = await discord(env, "/guilds/" + interaction.guild_id + "/members/" + userId + "/roles/" + memberRoleId, { method: "PUT" });
-        if (!assigned.ok) {
-          const detail = await assigned.text();
-          console.error("Falha ao atribuir cargo Membro após aceite das regras", assigned.status, detail);
-          return json({ type: 4, data: { content: "Não consegui liberar seu acesso. A equipe precisa conferir se o bot tem Gerenciar Cargos e se está acima do cargo Membro.", flags: 64 } });
+    const clicked = (interaction.message?.components || [])
+      .flatMap(row => row.components || [])
+      .find(component => component.custom_id === interaction.data?.custom_id);
+    const label = normalizeName(clicked?.label || "");
+    const isRulesAcceptance = !!clicked && ["aceitar", "concordo", "entendi", "lieregras"].some(word => label.includes(word));
+    if (isRulesAcceptance) {
+      const channelRes = await discord(env, "/channels/" + interaction.channel_id);
+      if (channelRes.ok) {
+        const channel = await channelRes.json();
+        if (channel.guild_id === interaction.guild_id && normalizeName(channel.name).includes("regras")) {
+          const userId = interaction.member?.user?.id || interaction.user?.id;
+          if (!userId) return json({ type: 4, data: { content: "Não consegui identificar sua conta. Tente novamente.", flags: 64 } });
+          let memberRoleId;
+          try { memberRoleId = await getRoleIdByName(env, interaction.guild_id, "Membro"); }
+          catch (error) { return json({ type: 4, data: { content: error.message || 'Cargo "Membro" não encontrado.', flags: 64 } }); }
+          const assigned = await discord(env, "/guilds/" + interaction.guild_id + "/members/" + userId + "/roles/" + memberRoleId, { method: "PUT" });
+          if (!assigned.ok) {
+            const detail = await assigned.text();
+            console.error("Falha ao atribuir cargo Membro após aceite das regras", assigned.status, detail);
+            return json({ type: 4, data: { content: "Não consegui liberar seu acesso. A equipe precisa conferir Gerenciar Cargos e a hierarquia do bot.", flags: 64 } });
+          }
+          return json({ type: 4, data: { content: "✅ Regras aceitas! O cargo **Membro** foi atribuído. A certificação Brabos RP continua dependendo de aprovação da Staff. 💜", flags: 64 } });
         }
-        return json({ type: 4, data: { content: "✅ Regras aceitas! O cargo **Membro** foi atribuído e seu acesso à comunidade foi liberado. 💜", flags: 64 } });
       }
     }
-  }
-
-  if(interaction.type===3&&interaction.data.custom_id==="creator:open")return json(creatorModalResponse());
-  if(interaction.type===5&&interaction.data.custom_id==="creator_verification_request")return await submitCreatorVerification(interaction,env);
-  if(interaction.type===3&&(interaction.data.custom_id||"").startsWith("creatorapprove:"))return await reviewCreatorVerification(interaction,env,"approve",interaction.data.custom_id.split(":")[1]);
-  if(interaction.type===3&&(interaction.data.custom_id||"").startsWith("creatorreject:"))return await reviewCreatorVerification(interaction,env,"reject",interaction.data.custom_id.split(":")[1]);
-
-  if (interaction.type === 3 && interaction.data.custom_id?.includes(":")) {
-    const [action, targetUserId] = interaction.data.custom_id.split(":");
-    const guildId = interaction.guild_id;
-    const actorId = interaction.member?.user?.id;
-
-    if (!["approve", "reject"].includes(action) || guildId !== "1579525325849763842" || !actorId) {
-      return json({ type: 4, data: { content: "Ação inválida.", flags: 64 } });
-    }
-
-    if (!(await hasSupportRole(env, guildId, actorId))) {
-      return json({ type: 4, data: { content: "Você não tem permissão para revisar solicitações.", flags: 64 } });
-    }
-
-    if (action === "approve") {
-      // Antes de concluir a certificação, garante que a categoria e todos os
-      // canais dentro dela concedam visualização ao cargo Brabos RP.
-      try {
-        await createBrabosCategory(env, guildId);
-      } catch (error) {
-        console.error("Falha ao preparar acesso à categoria Brabos RP", error);
-        return json({ type: 4, data: {
-          content: `Não foi possível liberar a categoria **Brabos RP**: ${error.message || "erro ao configurar canais"}. A aprovação não foi concluída; confira se o bot tem **Gerenciar Canais**.`,
-          flags: 64
-        } });
-      }
-      let brabosRoleId;
-      try {
-        brabosRoleId = await getRoleIdByName(env, guildId, "Brabos RP");
-      } catch (error) {
-        return json({ type: 4, data: { content: error.message || 'Não encontrei o cargo "Brabos RP".', flags: 64 } });
-      }
-
-      const roleResponse = await discord(
-        env,
-        `/guilds/${guildId}/members/${targetUserId}/roles/${brabosRoleId}`,
-        { method: "PUT" }
-      );
-      if (!roleResponse.ok) {
-        const detail = await roleResponse.text();
-        console.error("Falha ao atribuir cargo Brabos RP", roleResponse.status, detail);
-        let reason = "O Discord recusou a atribuição.";
-        try {
-          const parsed = JSON.parse(detail);
-          if (parsed.message) reason = parsed.message;
-        } catch {}
-        return json({ type: 4, data: {
-          content: `Não consegui entregar o cargo **Brabos RP** (HTTP ${roleResponse.status}). ${reason} Confira se o bot tem **Gerenciar Cargos** e se o cargo dele está acima de **Brabos RP** na hierarquia.`,
-          flags: 64
-        } });
-      }
-
-      const verifyResponse = await discord(env, `/guilds/${guildId}/members/${targetUserId}`);
-      if (!verifyResponse.ok) {
-        return json({ type: 4, data: { content: "O Discord aceitou a operação, mas não consegui confirmar o cargo no perfil do membro. Verifique o servidor e tente novamente.", flags: 64 } });
-      }
-      const verifiedMember = await verifyResponse.json();
-      if (!(verifiedMember.roles || []).includes(brabosRoleId)) {
-        return json({ type: 4, data: { content: "A aprovação não foi concluída: o cargo **Brabos RP** não apareceu no perfil do membro após a tentativa. Confira a hierarquia do bot.", flags: 64 } });
-      }
-    }
-
-    try {
-      await publishCertificationStatus(env, guildId, targetUserId, actorId, action === "approve");
-    } catch (error) {
-      console.error("Falha ao publicar status da certificação", error);
-      return json({ type: 4, data: {
-        content: `Resultado processado, mas não consegui avisar o membro em #status-da-certificacao: ${error.message || String(error)}. Confira se o bot pode ver o canal e enviar mensagens.`,
-        flags: 64
-      } });
-    }
-
-    const label = action === "approve" ? "Aprovada" : "Rejeitada";
-    return json({
-      type: 7,
-      data: {
-        embeds: [{
-          title: `Solicitação ${label.toLowerCase()}`,
-          description: `Solicitação de <@${targetUserId}> ${action === "approve" ? "aprovada" : "rejeitada"} por <@${actorId}>.`,
-          color: action === "approve" ? 0x22C55E : 0xEF4444
-        }],
-        components: []
-      }
-    });
   }
 
   return json({ type: 4, data: { content: "Comando não reconhecido.", flags: 64 } });
 }
 
+
+async function finishDeferredInteraction(interaction, env) {
+  const url = "https://discord.com/api/v10/webhooks/" + interaction.application_id + "/" + interaction.token + "/messages/@original";
+  try {
+    const response = await handleInteraction(interaction, env);
+    const body = response ? await response.json() : { data: { content: "A interação não foi reconhecida pelo CAIPORAH BOT." } };
+    const payload = body?.data || { content: "Não consegui concluir esta operação." };
+    const updated = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    if (!updated.ok) console.error("Falha ao concluir interação adiada:", updated.status, await updated.text());
+  } catch (error) {
+    console.error("Falha em interação adiada:", error?.stack || error?.message || String(error));
+    const updated = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: "Ocorreu uma falha ao concluir a operação. A equipe pode consultar os logs do Worker." }) }).catch(() => null);
+    if (updated && !updated.ok) console.error("Falha ao enviar erro da interação adiada:", updated.status);
+  }
+}
 
 async function processCertificationButton(interaction, env) {
   const [action, targetUserId] = (interaction.data.custom_id || "").split(":");
@@ -1406,8 +1338,15 @@ export default {
         })());
         return accepted;
       }
+      const modalSubmission = interaction.type === 5 && interaction.data?.custom_id !== "creator_verification_request";
+      const slowCommand = interaction.type === 2 && ["configurar-bunker-control", "configurar-verificacao-criadores", "configurar-fundador", "criar-os-brabos"].includes(interaction.data?.name);
+      if (modalSubmission || slowCommand) {
+        ctx.waitUntil(finishDeferredInteraction(interaction, env));
+        return json({ type: 5, data: { flags: 64 } });
+      }
       return await handleInteraction(interaction, env);
-    } catch {
+    } catch (error) {
+      console.error("CAIPORAH interaction failed:", error?.stack || error?.message || String(error));
       return json({ type: 4, data: { content: "Ocorreu um erro interno. Avise a administração.", flags: 64 } });
     }
   }
