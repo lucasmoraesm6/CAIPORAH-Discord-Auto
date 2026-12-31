@@ -11,32 +11,20 @@ const norm = s => (s || "").toLowerCase().normalize("NFD").replace(/\p{Diacritic
 const esc = s => String(s || "").replace(/([_*~|])/g, "\\$1").slice(0, 900);
 const pct = p => Math.max(0, Math.min(100, Math.round(Number(p) || 0)));
 function progressBar(value) { const n = Math.round(pct(value) / 5); return "▰".repeat(n) + "▱".repeat(20 - n); }
-async function syncBunkerChannelPermissions(env, channelId) {
-  const [rolesRes, meRes] = await Promise.all([
-    api(env, "/guilds/" + GUILD + "/roles"),
-    api(env, "/users/@me")
-  ]);
+async function syncBunkerChannelPermissions(env, channelId, mode = "control") {
+  const [rolesRes, meRes] = await Promise.all([api(env, "/guilds/" + GUILD + "/roles"), api(env, "/users/@me")]);
   if (!rolesRes.ok) throw new Error("Não consegui consultar os cargos para proteger os canais do Bunker.");
-  const roles = await rolesRes.json();
-  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores"].includes(norm(r.name)));
+  const roles = await rolesRes.json(), staff = roles.filter(r => ["staff","adm","admin","administrador","administradores","fundador","founder"].includes(norm(r.name)));
   const brabos = roles.find(r => norm(r.name) === "brabosrp");
-  if (!staff.length) throw new Error("Não encontrei os cargos Staff/ADM para configurar a leitura dos canais.");
-  if (!brabos) throw new Error('Não encontrei o cargo "Brabos RP" para liberar a visualização aos membros aprovados.');
-  const me = meRes.ok ? await meRes.json() : null;
-  const botId = me?.id || env.DISCORD_APP_ID;
-  const overwrites = [
-    { id: GUILD, type: 0, deny: "3072" },
-    { id: brabos.id, type: 0, allow: "66560", deny: "2048" },
-    ...staff.map(r => ({ id: r.id, type: 0, allow: "93200" })),
-    ...(botId ? [{ id: botId, type: 1, allow: "85008" }] : [])
-  ];
-  const updated = await api(env, "/channels/" + channelId, {
-    method: "PATCH", body: JSON.stringify({ permission_overwrites: overwrites })
-  });
-  if (!updated.ok) {
-    const detail = await updated.text();
-    throw new Error("Não consegui aplicar as permissões do canal do Bunker (Discord HTTP " + updated.status + "). " + detail.slice(0, 500));
-  }
+  if (!staff.length) throw new Error("Não encontrei os cargos Staff/Fundador para proteger os canais do Bunker.");
+  if (mode === "public" && !brabos) throw new Error('Não encontrei o cargo "Brabos RP" para liberar o status aos membros aprovados.');
+  const me = meRes.ok ? await meRes.json() : null, botId = me?.id || env.DISCORD_APP_ID;
+  const overwrites = [{ id: GUILD, type: 0, deny: mode === "state" ? "1024" : "3072" }];
+  if (mode === "public") overwrites.push({ id: brabos.id, type: 0, allow: "66560", deny: "2048" });
+  if (mode !== "state") for (const role of staff) overwrites.push({ id: role.id, type: 0, allow: mode === "logs" ? "66560" : "68608" });
+  if (botId) overwrites.push({ id: botId, type: 1, allow: "84992" });
+  const updated = await api(env, "/channels/" + channelId, { method: "PATCH", body: JSON.stringify({ permission_overwrites: overwrites }) });
+  if (!updated.ok) throw new Error("Não consegui aplicar as permissões do canal do Bunker (Discord HTTP " + updated.status + "). " + (await updated.text()).slice(0,500));
   return true;
 }
 function currentProgress(prod, now = Date.now()) {
@@ -61,7 +49,7 @@ async function staffAllowed(env, userId) {
   if (!rolesRes.ok || !memberRes.ok || !guildRes.ok) return false;
   const [roles, member, guild] = await Promise.all([rolesRes.json(), memberRes.json(), guildRes.json()]);
   if (guild.owner_id === userId) return true;
-  const allowed = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores"].includes(norm(r.name))).map(r => r.id);
+  const allowed = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores", "fundador", "founder"].includes(norm(r.name))).map(r => r.id);
   return (member.roles || []).some(id => allowed.includes(id));
 }
 async function findControlChannel(env, create = false) {
@@ -73,12 +61,12 @@ async function findControlChannel(env, create = false) {
   const rolesRes = await api(env, "/guilds/" + GUILD + "/roles");
   if (!rolesRes.ok) throw new Error("Não consegui consultar os cargos.");
   const roles = await rolesRes.json();
-  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores"].includes(norm(r.name)));
+  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores", "fundador", "founder"].includes(norm(r.name)));
   if (!staff.length) throw new Error("Não encontrei os cargos Staff/ADM para proteger o painel.");
   const meRes = await api(env, "/users/@me");
   const me = meRes.ok ? await meRes.json() : null;
   const botId = me?.id || env.DISCORD_APP_ID;
-  const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "93200" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
+  const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "68608" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
   const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({ name: "🏭・controle-bunker", type: 0, parent_id: category.id, topic: "Central privada da Staff • produção, progresso e encomendas do Bunker.", permission_overwrites: overwrites }) });
   if (!made.ok) throw new Error("Não consegui criar #controle-bunker. Confira a permissão Gerenciar Canais do bot.");
   return made.json();
@@ -93,7 +81,7 @@ async function findPublicStatusChannel(env, create = false) {
   if (!rolesRes.ok) throw new Error("Não consegui consultar os cargos do Bunker.");
   const roles = await rolesRes.json();
   const brabos = roles.find(r => norm(r.name) === "brabosrp");
-  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores"].includes(norm(r.name)));
+  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores", "fundador", "founder"].includes(norm(r.name)));
   if (!brabos) throw new Error('Não encontrei o cargo "Brabos RP" para liberar o status aos membros.');
   const meRes = await api(env, "/users/@me");
   const me = meRes.ok ? await meRes.json() : null;
@@ -101,7 +89,7 @@ async function findPublicStatusChannel(env, create = false) {
   const overwrites = [
     { id: GUILD, type: 0, deny: "1024" },
     { id: brabos.id, type: 0, allow: "66560" },
-    ...staff.map(r => ({ id: r.id, type: 0, allow: "93200" })),
+    ...staff.map(r => ({ id: r.id, type: 0, allow: "68608" })),
     ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])
   ];
   const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({
@@ -139,12 +127,12 @@ async function findLogChannel(env, create = false) {
   const rolesRes = await api(env, "/guilds/" + GUILD + "/roles");
   if (!rolesRes.ok) throw new Error("Não consegui consultar os cargos para proteger os logs.");
   const roles = await rolesRes.json();
-  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores"].includes(norm(r.name)));
+  const staff = roles.filter(r => ["staff", "adm", "admin", "administrador", "administradores", "fundador", "founder"].includes(norm(r.name)));
   if (!staff.length) throw new Error("Não encontrei os cargos Staff/ADM para proteger os logs.");
   const meRes = await api(env, "/users/@me");
   const me = meRes.ok ? await meRes.json() : null;
   const botId = me?.id || env.DISCORD_APP_ID;
-  const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "84992" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
+  const overwrites = [{ id: GUILD, type: 0, deny: "1024" }, ...staff.map(r => ({ id: r.id, type: 0, allow: "66560" })), ...(botId ? [{ id: botId, type: 1, allow: "84992" }] : [])];
   const made = await api(env, "/guilds/" + GUILD + "/channels", { method: "POST", body: JSON.stringify({
     name: "📋・logs-producao", type: 0, parent_id: category.id,
     topic: "Registro permanente e organizado das atividades do Bunker: produções, pausas, conclusões e encomendas.",
@@ -403,14 +391,25 @@ async function styleAndReorderChannels(env, channel, stateChannel) {
     if (!stateUpdate.ok) throw new Error("Não consegui adicionar o emoji ao canal interno.");
   }
 }
+export async function repairBunkerPermissions(env) {
+  const list=await getChannels(env),find=name=>list.find(c=>c.type===0&&norm(c.name)===norm(name));
+  const control=find("controlebunker"),status=find("statusdobunker"),state=find("bunkerdadosinternos"),logs=find("logsproducao");
+  if(control)await syncBunkerChannelPermissions(env,control.id,"control");
+  if(status)await syncBunkerChannelPermissions(env,status.id,"public");
+  if(logs)await syncBunkerChannelPermissions(env,logs.id,"logs");
+  if(state)await syncBunkerChannelPermissions(env,state.id,"state");
+  return {control:!!control,status:!!status,state:!!state,logs:!!logs};
+}
 export async function configureBunkerControl(env) {
   const channel = await findControlChannel(env, true);
   const stateChannel = await findStateChannel(env, true);
   const publicChannel = await findPublicStatusChannel(env, true);
   const logChannel = await findLogChannel(env, true);
   await styleAndReorderChannels(env, channel, stateChannel);
-  await syncBunkerChannelPermissions(env, channel.id);
-  await syncBunkerChannelPermissions(env, publicChannel.id);
+  await syncBunkerChannelPermissions(env, channel.id, "control");
+  await syncBunkerChannelPermissions(env, publicChannel.id, "public");
+  await syncBunkerChannelPermissions(env, logChannel.id, "logs");
+  await syncBunkerChannelPermissions(env, stateChannel.id, "state");
   const ordered = await getChannels(env);
   const currentControl = ordered.find(c => c.id === channel.id);
   if (currentControl) {

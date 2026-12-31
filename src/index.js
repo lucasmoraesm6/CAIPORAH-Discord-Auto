@@ -1,5 +1,5 @@
 import { handleBunker, configureBunker } from "./bunker.js";
-import { handleBunkerControl, refreshBunkerControl } from "./bunker-control.js";
+import { handleBunkerControl, refreshBunkerControl, repairBunkerPermissions } from "./bunker-control.js";
 const hexToBytes = (hex) => new Uint8Array((hex.match(/.{1,2}/g) || []).map((b) => parseInt(b, 16)));
 
 async function verifyDiscordRequest(body, signature, timestamp, publicKey) {
@@ -120,6 +120,7 @@ async function createBrabosCategory(env, guildId) {
   const channels = await existing.json();
   const overwrites = [
     { id: guildId, type: 0, deny: "1024" },
+    { id: memberRole.id, type: 0, deny: "1024" },
     { id: staffRole.id, type: 0, allow: "1024" },
     { id: brabosRole.id, type: 0, allow: "1024" }
   ];
@@ -157,8 +158,8 @@ async function createBrabosCategory(env, guildId) {
     { name: "sala-dos-brabos", type: 2, permission_overwrites: [
       { id: guildId, type: 0, deny: "1024" },
       { id: memberRole.id, type: 0, deny: "1024" },
-      { id: staffRole.id, type: 0, allow: "1049600" },
-      { id: brabosRole.id, type: 0, allow: "1049600" }
+      { id: staffRole.id, type: 0, allow: "3146752" },
+      { id: brabosRole.id, type: 0, allow: "3146752" }
     ]}
   ];
 
@@ -190,7 +191,7 @@ async function createBrabosCategory(env, guildId) {
     if (!memberEntry) { memberEntry = { id: memberRole.id, type: 0, allow: "0", deny: "0" }; merged.push(memberEntry); }
     memberEntry.allow = (BigInt(memberEntry.allow || "0") & ~1024n).toString();
     memberEntry.deny = (BigInt(memberEntry.deny || "0") | 1024n).toString();
-    ensureView(staffRole.id, 0, child.type === 2 ? "1049600" : child.type === 0 ? "68608" : "0");
+    ensureView(staffRole.id, 0, child.type === 2 ? "3146752" : child.type === 0 ? "68608" : "0");
     ensureView(brabosRole.id, 0, child.type === 2 ? "1049600" : child.type === 0 ? "68608" : "0");
     const updated = await discord(env, `/channels/${child.id}`, { method: "PATCH", body: JSON.stringify({ permission_overwrites: merged }) });
     if (!updated.ok) throw new Error(`Não consegui liberar o acesso ao canal existente ${child.name}.`);
@@ -429,7 +430,13 @@ async function runFounderAudit(env, guildId, actorId) {
       }
     } else findings.push("Não consegui conferir a posição do bot na hierarquia.");
   }
-  const brabosCategory = channels.find(ch => ch.type === 4 && ch.name.toLowerCase() === "Brabos RP");
+  const dangerousRoleBits = [[8n,"Administrador"],[16n,"Gerenciar canais"],[32n,"Gerenciar servidor"],[4n,"Banir membros"],[2n,"Expulsar membros"],[268435456n,"Gerenciar cargos"],[536870912n,"Gerenciar webhooks"]];
+  for (const role of roles) {
+    const risky = dangerousRoleBits.filter(([bit]) => (BigInt(role.permissions || "0") & bit) !== 0n).map(([,label]) => label);
+    if (risky.length && ["membro","brabosrp","verificado"].includes(normalizeName(role.name))) findings.push("Permissões elevadas indevidas no cargo " + role.name + ": " + risky.join(", ") + ".");
+    if (normalizeName(role.name) === "staff" && risky.length) findings.push("Atenção: o cargo Staff possui permissões administrativas: " + risky.join(", ") + ". Confirme se todas são necessárias.");
+  }
+  const brabosCategory = channels.find(ch => ch.type === 4 && normalizeName(ch.name) === "brabosrp");
   if (!brabosCategory) findings.push('Categoria "Brabos RP" não encontrada.');
   else {
     const children = channels.filter(ch => ch.parent_id === brabosCategory.id);
@@ -447,6 +454,18 @@ async function runFounderAudit(env, guildId, actorId) {
     try { await createBrabosCategory(env, guildId); repairs.push('Categoria Brabos RP e canais internos protegidos: acesso somente para Brabos RP aprovado e Staff; Membro bloqueado.'); }
     catch (e) { errors.push("Correção Brabos RP: " + (e.message || String(e))); }
   }
+  const channelByNorm = name => channels.find(ch => ch.type === 0 && normalizeName(ch.name) === normalizeName(name));
+  const checkOverwrite = (channel, role, allowMask, denyMask = 0n) => { const p=(channel?.permission_overwrites||[]).find(x=>x.id===role?.id&&x.type===0);return !!p&&(BigInt(p.allow||"0")&allowMask)===allowMask&&(BigInt(p.deny||"0")&denyMask)===denyMask; };
+  const checkDenied = (channel, roleId, mask) => { const p=(channel?.permission_overwrites||[]).find(x=>x.id===roleId);return !!p&&(BigInt(p.deny||"0")&mask)===mask&&(BigInt(p.allow||"0")&mask)===0n; };
+  const creatorPublic=channelByNorm("verificacao-de-criadores"),creatorReview=channelByNorm("analise-de-verificacoes");
+  if(creatorPublic&&(!checkDenied(creatorPublic,guildId,1024n)||!checkOverwrite(creatorPublic,member,66560n,2048n)||!checkOverwrite(creatorPublic,staff,68608n)))findings.push("Permissões divergentes no canal de verificação de criadores.");
+  if(!creatorPublic)findings.push("Canal de verificação de criadores não encontrado.");
+  if(creatorReview&&(!checkDenied(creatorReview,guildId,1024n)||!checkOverwrite(creatorReview,staff,68608n)))findings.push("Permissões divergentes no canal privado de análise de criadores.");
+  if(!creatorReview)findings.push("Canal privado de análise de criadores não encontrado.");
+  const bunkerControl=channelByNorm("controlebunker"),bunkerStatus=channelByNorm("statusdobunker"),bunkerState=channelByNorm("bunkerdadosinternos"),bunkerLogs=channelByNorm("logsproducao");
+  if(bunkerControl){if(!checkDenied(bunkerControl,guildId,1024n)||(brabos&&checkOverwrite(bunkerControl,brabos,1024n)))findings.push("BRECHA: #controle-bunker deve ser privado para Staff; Brabos RP não deve visualizar.");if(staff&&!checkOverwrite(bunkerControl,staff,68608n))findings.push("Staff sem acesso completo de leitura e interação em #controle-bunker.");}else findings.push("Canal #controle-bunker não encontrado.");
+  if(bunkerStatus){if(!checkDenied(bunkerStatus,guildId,1024n)||!checkOverwrite(bunkerStatus,brabos,66560n,2048n)||(staff&&!checkOverwrite(bunkerStatus,staff,68608n)))findings.push("Permissões divergentes em #status-do-bunker: Brabos deve visualizar sem escrever e Staff deve administrar.");}else findings.push("Canal #status-do-bunker não encontrado.");
+  for(const [label,channel] of [["#bunker-dados-internos",bunkerState],["#logs-producao",bunkerLogs]]){if(!channel){findings.push("Canal "+label+" não encontrado.");continue;}if(!checkDenied(channel,guildId,1024n))findings.push("O canal "+label+" não bloqueia a visualização de @everyone.");if(member&&(channel.permission_overwrites||[]).some(p=>p.id===member.id&&(BigInt(p.allow||"0")&1024n)!==0n))findings.push("BRECHA: Membro consegue visualizar "+label+".");}
   const expectedCommands = ["solicitar","criar-os-brabos","configurar-fundador","configurar-comunidade","configurar-verificacao-criadores","configurar-bunker","configurar-bunker-control","fundador-ajuda","fundador-listar","fundador-cargos","fundador-canais","fundador-auditar","fundador-status"];
   const appId = env.DISCORD_APP_ID || "1522474925666074624";
   const cmdRes = await discord(env, `/applications/${appId}/guilds/${guildId}/commands`);
@@ -460,6 +479,8 @@ async function runFounderAudit(env, guildId, actorId) {
   findings.push("Verificação estática de botões: " + knownButtons.length + " identificadores principais mapeados no código; o Discord não oferece uma listagem geral de botões já publicados.");
   const review = channels.find(ch => ch.type === 0 && /certific/.test(ch.name.toLowerCase()) && /analise|an[aá]lise|staff|equipe/.test(ch.name.toLowerCase()));
   if (!review) findings.push("Canal de revisão da certificação não identificado automaticamente pelo nome; conferir o destino da função findCertificationReviewChannel.");
+  try { await repairBunkerPermissions(env); repairs.push("Permissões do Bunker revisadas: controle exclusivo da Staff, status público somente leitura para Brabos e dados/logs protegidos."); } catch (e) { errors.push("Correção das permissões do Bunker: " + (e.message || String(e))); }
+  try { await setupCreatorVerification(env, guildId); repairs.push("Permissões da categoria e dos canais de verificação de criadores corrigidas."); } catch (e) { errors.push("Correção da verificação de criadores: " + (e.message || String(e))); }
   const founderArea = await setupFounderArea(env, guildId).catch(e => { errors.push("Área de logs do Fundador: " + (e.message || String(e))); return null; });
   if (founderArea) repairs.push("Área privada Fundador verificada; #comandos-fundador e #logs-fundador configurados.");
   const uniqueFindings = [...new Set(findings)];
@@ -629,7 +650,7 @@ async function setupCommunity(env, guildId) {
   }
   const accessCategory = cat("ACESSO BRABOS RP");
   if (!accessCategory) throw new Error('Não encontrei "ACESSO BRABOS RP".');
-  const publicAccess = [{ id: guildId, type: 0, allow: "68608" }, { id: memberRole.id, type: 0, allow: "68608" }, { id: staffRole.id, type: 0, allow: "68608" }];
+  const publicAccess = [{ id: guildId, type: 0, deny: "3072" }, { id: memberRole.id, type: 0, allow: "68608" }, { id: staffRole.id, type: 0, allow: "68608" }];
   let pAccess = await discord(env, "/channels/" + accessCategory.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: publicAccess }) });
   if (!pAccess.ok) throw new Error('Não consegui liberar "ACESSO BRABOS RP" para novos membros.');
   let certificationChannel = channels.find(c => c.type === 0 && c.parent_id === accessCategory.id && ["solicitarcertificacao", "pedircertificacao"].includes(normalizeName(c.name)));
@@ -642,12 +663,17 @@ async function setupCommunity(env, guildId) {
     const p = await discord(env, "/channels/" + certificationChannel.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: publicAccess }) });
     if (!p.ok) throw new Error('Não consegui liberar "Pedir certificação".');
   }
-  const certifiedAccess = [{ id: guildId, type: 0, deny: "1024" }, { id: brabosRole.id, type: 0, allow: "68608" }, { id: staffRole.id, type: 0, allow: "68608" }];
+  const certifiedAccessFor = type => [
+    { id: guildId, type: 0, deny: "1024" },
+    { id: memberRole.id, type: 0, deny: "1024" },
+    { id: brabosRole.id, type: 0, allow: type === 2 ? "3146752" : "68608" },
+    { id: staffRole.id, type: 0, allow: type === 2 ? "3146752" : "68608" }
+  ];
   for (const category of categories.filter(c => ["brabosrp", "osbrabos"].includes(normalizeName(c.name)))) {
-    const p = await discord(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: certifiedAccess }) });
+    const p = await discord(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: certifiedAccessFor(4) }) });
     if (!p.ok) throw new Error("Falha ao proteger a categoria " + category.name + ".");
     for (const child of channels.filter(c => c.parent_id === category.id)) {
-      const cp = await discord(env, "/channels/" + child.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: certifiedAccess }) });
+      const cp = await discord(env, "/channels/" + child.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: certifiedAccessFor(child.type) }) });
       if (!cp.ok) throw new Error("Falha ao proteger #" + child.name + ".");
     }
   }
@@ -778,28 +804,29 @@ async function publishCertificationStatus(env, guildId, targetUserId, actorId, a
 
 function creatorModalResponse(){return {type:9,data:{custom_id:"creator_verification_request",title:"Verificação CAIPORAH",components:[{type:1,components:[{type:4,custom_id:"creator_name",label:"Nome artístico",style:1,min_length:2,max_length:50,required:true}]},{type:1,components:[{type:4,custom_id:"creator_platform",label:"Plataforma",style:1,min_length:2,max_length:40,required:true}]},{type:1,components:[{type:4,custom_id:"creator_link",label:"Link do canal (https://)",style:1,min_length:8,max_length:100,required:true}]},{type:1,components:[{type:4,custom_id:"creator_content",label:"Tipo de conteúdo",style:2,min_length:3,max_length:90,required:true}]},{type:1,components:[{type:4,custom_id:"creator_reason",label:"Por que merece o selo?",style:2,min_length:10,max_length:300,required:true}]}]}}}
 async function setupCreatorVerification(env,guildId){
- const rr=await discord(env,"/guilds/"+guildId+"/roles"),cr=await discord(env,"/guilds/"+guildId+"/channels");
- if(!rr.ok||!cr.ok)throw new Error("Não consegui consultar cargos e canais.");
- const roles=await rr.json(),channels=await cr.json(),staff=roles.find(r=>r.name.toLowerCase()==="staff");
- if(!staff)throw new Error('Não encontrei o cargo Staff.');
- let cat=channels.find(c=>c.type===4&&c.name.toLowerCase()==="◆ criadores");
- if(!cat){const x=await discord(env,"/guilds/"+guildId+"/channels",{method:"POST",body:JSON.stringify({name:"◆ CRIADORES",type:4})});if(!x.ok)throw new Error("Falha ao criar a categoria.");cat=await x.json()}
- const specs=[{name:"💎┃verificacao-de-criadores",topic:"Solicite seu selo oficial de criador verificado.",permission_overwrites:[{id:guildId,type:0,allow:"67584",deny:"2048"},{id:staff.id,type:0,allow:"69632"}]},{name:"🛡️┃analise-de-verificacoes",topic:"Área privada da equipe para analisar solicitações.",permission_overwrites:[{id:guildId,type:0,deny:"1024"},{id:staff.id,type:0,allow:"69632"}]}];
- const ids={categoryId:cat.id};
- for(const spec of specs){let ch=channels.find(c=>c.type===0&&c.name===spec.name);if(!ch){const x=await discord(env,"/guilds/"+guildId+"/channels",{method:"POST",body:JSON.stringify({...spec,type:0,parent_id:cat.id})});if(!x.ok)throw new Error("Falha ao criar "+spec.name);ch=await x.json()}if(spec.name.startsWith("💎"))ids.publicChannelId=ch.id;else ids.reviewChannelId=ch.id}
- const panel={embeds:[{title:"💎 CAIPORAH • VERIFICAÇÃO DE CRIADORES",description:"━━━━━━━━━━━━━━━━━━━━\n**SEU CONTEÚDO. SUA MARCA. SEU RECONHECIMENTO.**\nSolicite seu selo oficial na CAIPORAH Social.\n\n✨ **QUEM PODE SOLICITAR?**\nYouTubers, streamers e criadores de conteúdo gamer.\n\n🛡️ **COMO FUNCIONA?**\n1. Toque no botão abaixo.\n2. Preencha seus dados e envie o link do canal.\n3. A equipe analisará seu perfil.\n4. Se aprovado, o selo 💎 aparecerá no perfil e nas publicações.\n\n🔒 O selo é gratuito e concedido somente após análise da equipe.\n━━━━━━━━━━━━━━━━━━━━",color:0x8B5CF6,footer:{text:"CAIPORAH SOCIAL • IDENTIDADE OFICIAL • CAIPORAH_SOCIAL_VERIFICATION_PANEL"}}],components:[{type:1,components:[{type:2,style:1,label:"SOLICITAR SELO VERIFICADO",custom_id:"creator:open",emoji:{name:"💜"}}]}]};
- const hist=await discord(env,"/channels/"+ids.publicChannelId+"/messages?limit=50");if(!hist.ok)throw new Error("Não consegui consultar o painel.");const msgs=await hist.json(),old=msgs.find(m=>m.author?.bot&&(m.embeds||[]).some(e=>(e.footer?.text||"").includes("CAIPORAH_SOCIAL_VERIFICATION_PANEL")));
- const sent=old?await discord(env,"/channels/"+ids.publicChannelId+"/messages/"+old.id,{method:"PATCH",body:JSON.stringify(panel)}):await discord(env,"/channels/"+ids.publicChannelId+"/messages",{method:"POST",body:JSON.stringify(panel)});
- if(!sent.ok)throw new Error("Não consegui publicar o painel.");
- return ids;
+  const rr=await discord(env,"/guilds/"+guildId+"/roles"),cr=await discord(env,"/guilds/"+guildId+"/channels"),meRes=await discord(env,"/users/@me");
+  if(!rr.ok||!cr.ok)throw new Error("Não consegui consultar cargos e canais.");
+  const roles=await rr.json(),channels=await cr.json(),staff=roles.find(r=>normalizeName(r.name)==="staff"),member=roles.find(r=>normalizeName(r.name)==="membro");
+  if(!staff||!member)throw new Error('Os cargos "Staff" e "Membro" precisam existir para configurar a verificação de criadores.');
+  const me=meRes.ok?await meRes.json():null,botId=me?.id;
+  let cat=channels.find(c=>c.type===4&&normalizeName(c.name)==="criadores");
+  const categoryOverwrites=[{id:guildId,type:0,deny:"1024"},{id:member.id,type:0,allow:"1024"},{id:staff.id,type:0,allow:"1024"},...(botId?[{id:botId,type:1,allow:"1024"}]:[])];
+  if(!cat){const x=await discord(env,"/guilds/"+guildId+"/channels",{method:"POST",body:JSON.stringify({name:"◆ CRIADORES",type:4,permission_overwrites:categoryOverwrites})});if(!x.ok)throw new Error("Falha ao criar a categoria de criadores.");cat=await x.json()}
+  else {const x=await discord(env,"/channels/"+cat.id,{method:"PATCH",body:JSON.stringify({permission_overwrites:categoryOverwrites})});if(!x.ok)throw new Error("Não consegui proteger a categoria de criadores.");}
+  const publicPerms=[{id:guildId,type:0,deny:"3072"},{id:member.id,type:0,allow:"66560",deny:"2048"},{id:staff.id,type:0,allow:"68608"},...(botId?[{id:botId,type:1,allow:"84992"}]:[])];
+  const reviewPerms=[{id:guildId,type:0,deny:"3072"},{id:member.id,type:0,deny:"1024"},{id:staff.id,type:0,allow:"68608"},...(botId?[{id:botId,type:1,allow:"84992"}]:[])];
+  const specs=[{name:"💎┃verificacao-de-criadores",topic:"Solicite seu selo oficial de criador verificado.",permission_overwrites:publicPerms},{name:"🛡️┃analise-de-verificacoes",topic:"Área privada da equipe para analisar solicitações.",permission_overwrites:reviewPerms}];
+  const ids={categoryId:cat.id};
+  for(const spec of specs){let ch=channels.find(c=>c.type===0&&normalizeName(c.name)===normalizeName(spec.name));const payload={...spec,type:0,parent_id:cat.id};const x=ch?await discord(env,"/channels/"+ch.id,{method:"PATCH",body:JSON.stringify(payload)}):await discord(env,"/guilds/"+guildId+"/channels",{method:"POST",body:JSON.stringify(payload)});if(!x.ok)throw new Error("Falha ao configurar permissões de "+spec.name+".");ch=await x.json();if(spec.name.startsWith("💎"))ids.publicChannelId=ch.id;else ids.reviewChannelId=ch.id;}
+  const panel={embeds:[{title:"💎 CAIPORAH • VERIFICAÇÃO DE CRIADORES",description:"━━━━━━━━━━━━━━━━━━━━\n**SEU CONTEÚDO. SUA MARCA. SEU RECONHECIMENTO.**\nSolicite seu selo oficial na CAIPORAH Social.\n\n✨ **QUEM PODE SOLICITAR?**\nYouTubers, streamers e criadores de conteúdo gamer.\n\n🛡️ **COMO FUNCIONA?**\n1. Toque no botão abaixo.\n2. Preencha seus dados e envie o link do canal.\n3. A equipe analisará seu perfil.\n4. Se aprovado, o selo 💎 aparecerá no perfil e nas publicações.\n\n🔒 O selo é gratuito e concedido somente após análise da equipe.\n━━━━━━━━━━━━━━━━━━━━",color:0x8B5CF6,footer:{text:"CAIPORAH SOCIAL • IDENTIDADE OFICIAL • CAIPORAH_SOCIAL_VERIFICATION_PANEL"}}],components:[{type:1,components:[{type:2,style:1,label:"SOLICITAR SELO VERIFICADO",custom_id:"creator:open",emoji:{name:"💜"}}]}]};
+  const hist=await discord(env,"/channels/"+ids.publicChannelId+"/messages?limit=50");if(!hist.ok)throw new Error("Não consegui consultar o painel.");const msgs=await hist.json(),old=msgs.find(m=>m.author?.bot&&(m.embeds||[]).some(e=>(e.footer?.text||"").includes("CAIPORAH_SOCIAL_VERIFICATION_PANEL")));const sent=old?await discord(env,"/channels/"+ids.publicChannelId+"/messages/"+old.id,{method:"PATCH",body:JSON.stringify(panel)}):await discord(env,"/channels/"+ids.publicChannelId+"/messages",{method:"POST",body:JSON.stringify(panel)});if(!sent.ok)throw new Error("Não consegui publicar o painel.");return ids;
 }
-
 async function ensureCreatorVerificationConfigured(env){
  const r=await discord(env,"/guilds/1579525325849763842/channels");if(!r.ok)throw new Error("Não consegui consultar os canais para configurar a verificação.");
  const channels=await r.json(),pub=channels.find(c=>c.type===0&&c.name==="💎┃verificacao-de-criadores"),review=channels.find(c=>c.type===0&&c.name==="🛡️┃analise-de-verificacoes");
  let panel=false;if(pub){const h=await discord(env,"/channels/"+pub.id+"/messages?limit=50");if(h.ok){const ms=await h.json();panel=ms.some(m=>m.author?.bot&&(m.embeds||[]).some(e=>(e.footer?.text||"").includes("CAIPORAH_SOCIAL_VERIFICATION_PANEL")))}}
- if(!pub||!review||!panel)return setupCreatorVerification(env,"1579525325849763842");
- return {alreadyConfigured:true,publicChannelId:pub.id,reviewChannelId:review.id};
+ const repaired=await setupCreatorVerification(env,"1579525325849763842");
+ return {alreadyConfigured:!!pub&&!!review&&panel,publicChannelId:repaired.publicChannelId,reviewChannelId:repaired.reviewChannelId};
 }
 async function creatorReviewChannel(env,guildId){const r=await discord(env,"/guilds/"+guildId+"/channels");if(!r.ok)throw new Error("Não consegui localizar o canal de análise.");const a=await r.json(),c=a.find(x=>x.type===0&&x.name==="🛡️┃analise-de-verificacoes");if(!c)throw new Error("Execute /configurar-verificacao-criadores primeiro.");return c}
 async function ensureVerifiedRole(env,guildId){const r=await discord(env,"/guilds/"+guildId+"/roles");if(!r.ok)throw new Error("Não consegui consultar os cargos.");const a=await r.json();let role=a.find(x=>x.name==="💎 Verificado");if(!role){const n=await discord(env,"/guilds/"+guildId+"/roles",{method:"POST",body:JSON.stringify({name:"💎 Verificado",color:0x8B5CF6,permissions:"0"})});if(!n.ok)throw new Error("Não consegui criar o cargo 💎 Verificado.");role=await n.json()}return role.id}

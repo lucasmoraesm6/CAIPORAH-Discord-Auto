@@ -21,7 +21,7 @@ async function channels(env) {
   return r.json();
 }
 function adminRoles(rs) {
-  return rs.filter(r => ["adm", "admin", "administrador", "administradores"].includes(norm(r.name)));
+  return rs.filter(r => ["staff", "adm", "admin", "administrador", "administradores", "fundador", "founder"].includes(norm(r.name)));
 }
 async function staffCheck(env, userId) {
   const [rs, mr, guildRes] = await Promise.all([
