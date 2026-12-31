@@ -1,5 +1,6 @@
 import { handleBunker, configureBunker } from "./bunker.js";
 import { handleBunkerControl, refreshBunkerControl, repairBunkerPermissions } from "./bunker-control.js";
+import { handleConnectionViva } from "./connection-viva.js";
 const hexToBytes = (hex) => new Uint8Array((hex.match(/.{1,2}/g) || []).map((b) => parseInt(b, 16)));
 
 async function verifyDiscordRequest(body, signature, timestamp, publicKey) {
@@ -928,6 +929,8 @@ async function handleInteraction(interaction, env) {
     return await reviewCreatorVerification(interaction, env, "reject", interaction.data.custom_id.split(":")[1]);
   }
 
+  const connectionVivaResponse = await handleConnectionViva(interaction, env);
+  if (connectionVivaResponse) return connectionVivaResponse;
   const bunkerControlResponse = await handleBunkerControl(interaction, env);
   if (bunkerControlResponse) return bunkerControlResponse;
   const bunkerResponse = await handleBunker(interaction, env);
@@ -1402,7 +1405,7 @@ export default {
         return accepted;
       }
       const modalSubmission = interaction.type === 5 && interaction.data?.custom_id !== "creator_verification_request";
-      const slowCommand = interaction.type === 2 && ["configurar-bunker-control", "configurar-verificacao-criadores", "configurar-fundador", "criar-os-brabos", "configurar-comunidade", "configurar-bunker", "fundador-auditar"].includes(interaction.data?.name);
+      const slowCommand = interaction.type === 2 && ["configurar-bunker-control", "configurar-conexao-viva", "configurar-verificacao-criadores", "configurar-fundador", "criar-os-brabos", "configurar-comunidade", "configurar-bunker", "fundador-auditar"].includes(interaction.data?.name);
       if (modalSubmission || slowCommand) {
         ctx.waitUntil(finishDeferredInteraction(interaction, env));
         return json({ type: 5, data: { flags: 64 } });
