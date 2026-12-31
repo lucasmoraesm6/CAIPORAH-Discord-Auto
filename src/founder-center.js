@@ -102,8 +102,8 @@ async function ensurePanelMessage(env, ctx) {
   let channel = ctx.channels.find(c => c.type === 0 && c.name === PANEL_CHANNEL && c.parent_id === ctx.channels.find(x => x.type === 4 && x.name.toLowerCase() === "fundador")?.id);
   const perms = [
     { id: GUILD_ID, type: 0, deny: "1024" },
-    ...(ctx.founder ? [{ id: ctx.founder.id, type: 0, allow: "68608" }] : []),
-    { id: ctx.guild.owner_id, type: 1, allow: "68608" },
+    ...(ctx.founder ? [{ id: ctx.founder.id, type: 0, allow: "66560" }] : []),
+    { id: ctx.guild.owner_id, type: 1, allow: "66560" },
     { id: ctx.bot.id, type: 1, allow: "68608" }
   ];
   if (!channel) {
