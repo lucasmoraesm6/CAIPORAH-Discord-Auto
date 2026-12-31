@@ -463,14 +463,21 @@ async function runFounderAudit(env, guildId, actorId) {
   const checkOverwrite = (channel, role, allowMask, denyMask = 0n) => { const p=(channel?.permission_overwrites||[]).find(x=>x.id===role?.id&&x.type===0);return !!p&&(BigInt(p.allow||"0")&allowMask)===allowMask&&(BigInt(p.deny||"0")&denyMask)===denyMask; };
   const checkDenied = (channel, roleId, mask) => { const p=(channel?.permission_overwrites||[]).find(x=>x.id===roleId);return !!p&&(BigInt(p.deny||"0")&mask)===mask&&(BigInt(p.allow||"0")&mask)===0n; };
   const creatorPublic=channelByNorm("verificacao-de-criadores"),creatorReview=channelByNorm("analise-de-verificacoes");
-  if(creatorPublic&&(!checkDenied(creatorPublic,guildId,1024n)||!checkOverwrite(creatorPublic,member,66560n,2048n)||!checkOverwrite(creatorPublic,staff,68608n)))findings.push("Permissões divergentes no canal de verificação de criadores.");
+  if(creatorPublic&&(!checkDenied(creatorPublic,guildId,3072n)||!checkOverwrite(creatorPublic,member,66560n,2048n)||!checkOverwrite(creatorPublic,staff,68608n)))findings.push("Permissões divergentes no canal de verificação de criadores.");
   if(!creatorPublic)findings.push("Canal de verificação de criadores não encontrado.");
-  if(creatorReview&&(!checkDenied(creatorReview,guildId,1024n)||!checkOverwrite(creatorReview,staff,68608n)))findings.push("Permissões divergentes no canal privado de análise de criadores.");
+  if(creatorReview&&(!checkDenied(creatorReview,guildId,3072n)||!checkDenied(creatorReview,member?.id,1024n)||!checkOverwrite(creatorReview,staff,68608n)))findings.push("Permissões divergentes no canal privado de análise de criadores.");
   if(!creatorReview)findings.push("Canal privado de análise de criadores não encontrado.");
   const bunkerControl=channelByNorm("controlebunker"),bunkerStatus=channelByNorm("statusdobunker"),bunkerState=channelByNorm("bunkerdadosinternos"),bunkerLogs=channelByNorm("logsproducao");
-  if(bunkerControl){if(!checkDenied(bunkerControl,guildId,1024n)||(brabos&&checkOverwrite(bunkerControl,brabos,1024n)))findings.push("BRECHA: #controle-bunker deve ser privado para Staff; Brabos RP não deve visualizar.");if(staff&&!checkOverwrite(bunkerControl,staff,68608n))findings.push("Staff sem acesso completo de leitura e interação em #controle-bunker.");}else findings.push("Canal #controle-bunker não encontrado.");
-  if(bunkerStatus){if(!checkDenied(bunkerStatus,guildId,1024n)||!checkOverwrite(bunkerStatus,brabos,66560n,2048n)||(staff&&!checkOverwrite(bunkerStatus,staff,68608n)))findings.push("Permissões divergentes em #status-do-bunker: Brabos deve visualizar sem escrever e Staff deve administrar.");}else findings.push("Canal #status-do-bunker não encontrado.");
-  for(const [label,channel] of [["#bunker-dados-internos",bunkerState],["#logs-producao",bunkerLogs]]){if(!channel){findings.push("Canal "+label+" não encontrado.");continue;}if(!checkDenied(channel,guildId,1024n))findings.push("O canal "+label+" não bloqueia a visualização de @everyone.");if(member&&(channel.permission_overwrites||[]).some(p=>p.id===member.id&&(BigInt(p.allow||"0")&1024n)!==0n))findings.push("BRECHA: Membro consegue visualizar "+label+".");}
+  if(bunkerControl){if(!checkDenied(bunkerControl,guildId,3072n)||(brabos&&checkOverwrite(bunkerControl,brabos,1024n)))findings.push("BRECHA: #controle-bunker deve ser privado para Staff; Brabos RP não deve visualizar.");if(staff&&!checkOverwrite(bunkerControl,staff,68608n))findings.push("Staff sem acesso completo de leitura e interação em #controle-bunker.");}else findings.push("Canal #controle-bunker não encontrado.");
+  if(bunkerStatus){if(!checkDenied(bunkerStatus,guildId,3072n)||!checkOverwrite(bunkerStatus,brabos,66560n,2048n)||(staff&&!checkOverwrite(bunkerStatus,staff,68608n)))findings.push("Permissões divergentes em #status-do-bunker: Brabos deve visualizar sem escrever e Staff deve administrar.");}else findings.push("Canal #status-do-bunker não encontrado.");
+  for(const [label,channel] of [["#bunker-dados-internos",bunkerState],["#logs-producao",bunkerLogs]]){
+    if(!channel){findings.push("Canal "+label+" não encontrado.");continue;}
+    if(!checkDenied(channel,guildId,1024n))findings.push("O canal "+label+" não bloqueia a visualização de @everyone.");
+    if(member&&(channel.permission_overwrites||[]).some(p=>p.id===member.id&&(BigInt(p.allow||"0")&1024n)!==0n))findings.push("BRECHA: Membro consegue visualizar "+label+".");
+    if(brabos&&(channel.permission_overwrites||[]).some(p=>p.id===brabos.id&&(BigInt(p.allow||"0")&1024n)!==0n))findings.push("BRECHA: Brabos RP consegue visualizar "+label+".");
+    if(label==="#bunker-dados-internos"&&staff&&(channel.permission_overwrites||[]).some(p=>p.id===staff.id&&(BigInt(p.allow||"0")&1024n)!==0n))findings.push("BRECHA: Staff consegue visualizar o armazenamento técnico interno do Bunker.");
+    if(label==="#logs-producao"&&staff&&!checkOverwrite(channel,staff,66560n))findings.push("Staff não possui acesso de leitura aos logs de produção.");
+  }
   const expectedCommands = ["solicitar","criar-os-brabos","configurar-fundador","configurar-comunidade","configurar-verificacao-criadores","configurar-bunker","configurar-bunker-control","fundador-ajuda","fundador-listar","fundador-cargos","fundador-canais","fundador-auditar","fundador-status"];
   const appId = env.DISCORD_APP_ID || "1522474925666074624";
   const cmdRes = await discord(env, `/applications/${appId}/guilds/${guildId}/commands`);
@@ -595,11 +602,13 @@ async function repairCertificationEntryPermissions(env,guildId) {
   const categoryPerms=[{id:guildId,type:0,deny:"1024"},{id:member.id,type:0,allow:"1024"},{id:staff.id,type:0,allow:"1024"}];
   const updated=await discord(env,"/channels/"+category.id,{method:"PATCH",body:JSON.stringify({permission_overwrites:categoryPerms})});
   if(!updated.ok)throw new Error("Não consegui proteger a categoria de entrada Brabos RP.");
-  const channel=channels.find(c=>c.type===0&&c.parent_id===category.id&&["solicitarcertificacao","pedircertificacao"].includes(normalizeName(c.name)));
-  if(!channel)throw new Error("Canal de solicitação de certificação não encontrado.");
+  const children=channels.filter(c=>c.type===0&&c.parent_id===category.id);
+  if(!children.some(c=>["solicitarcertificacao","pedircertificacao"].includes(normalizeName(c.name))))throw new Error("Canal de solicitação de certificação não encontrado.");
   const channelPerms=[{id:guildId,type:0,deny:"3072"},{id:member.id,type:0,allow:"68608"},{id:staff.id,type:0,allow:"68608"}];
-  const saved=await discord(env,"/channels/"+channel.id,{method:"PATCH",body:JSON.stringify({permission_overwrites:channelPerms})});
-  if(!saved.ok)throw new Error("Não consegui proteger o canal de solicitação de certificação.");
+  for(const channel of children){
+    const saved=await discord(env,"/channels/"+channel.id,{method:"PATCH",body:JSON.stringify({permission_overwrites:channelPerms})});
+    if(!saved.ok)throw new Error("Não consegui proteger o canal #"+channel.name+".");
+  }
   return true;
 }
 
@@ -765,6 +774,7 @@ async function setupCommunity(env, guildId) {
   }
   const panelPermissions = await discord(env, "/channels/" + panelChannel.id, { method: "PATCH", body: JSON.stringify({ parent_id: accessCategory.id, permission_overwrites: publicAccess }) });
   if (!panelPermissions.ok) throw new Error('Não consegui liberar o canal "Solicitar certificação" para todos os membros.');
+  await repairCertificationEntryPermissions(env, guildId);
   const recent = await discord(env, "/channels/" + panelChannel.id + "/messages?limit=30");
   let hasPanel = false;
   if (recent.ok) {
