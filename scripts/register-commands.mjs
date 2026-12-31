@@ -21,11 +21,7 @@ const commands = [
   { name: "fundador-canais", description: "Ver um resumo da estrutura de canais" },
   { name: "fundador-auditar", description: "Auditar e corrigir problemas do servidor e enviar log privado ao Fundador" },
   { name: "fundador-status", description: "Verificar rapidamente os módulos e a estrutura essencial do CAIPORAH" },
-  { name: "fundador-painel", description: "Abrir a central de controle do Fundador" },
-  { name: "fundador-estatisticas", description: "Consultar estatísticas avançadas da comunidade" },
-  { name: "fundador-seguranca", description: "Executar uma auditoria de segurança do servidor" },
-  { name: "fundador-moderacao", description: "Ativar e atualizar as proteções automáticas do Discord" },
-  { name: "fundador-sentinela", description: "Abrir o Radar Inteligente de saúde e riscos do CAIPORAH" }
+  { name: "fundador-painel", description: "Instalar ou atualizar o painel visual permanente do Fundador" },
 ];
 
 const response = await fetch(
