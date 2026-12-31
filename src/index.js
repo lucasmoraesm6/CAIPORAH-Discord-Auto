@@ -829,8 +829,8 @@ async function ensureCreatorVerificationConfigured(env){
  const r=await discord(env,"/guilds/1579525325849763842/channels");if(!r.ok)throw new Error("Não consegui consultar os canais para configurar a verificação.");
  const channels=await r.json(),pub=channels.find(c=>c.type===0&&c.name==="💎┃verificacao-de-criadores"),review=channels.find(c=>c.type===0&&c.name==="🛡️┃analise-de-verificacoes");
  let panel=false;if(pub){const h=await discord(env,"/channels/"+pub.id+"/messages?limit=50");if(h.ok){const ms=await h.json();panel=ms.some(m=>m.author?.bot&&(m.embeds||[]).some(e=>(e.footer?.text||"").includes("CAIPORAH_SOCIAL_VERIFICATION_PANEL")))}}
- const repaired=await setupCreatorVerification(env,"1579525325849763842");
- return {alreadyConfigured:!!pub&&!!review&&panel,publicChannelId:repaired.publicChannelId,reviewChannelId:repaired.reviewChannelId};
+ if(!pub||!review||!panel)return setupCreatorVerification(env,"1579525325849763842");
+ return {alreadyConfigured:true,publicChannelId:pub.id,reviewChannelId:review.id};
 }
 async function creatorReviewChannel(env,guildId){const r=await discord(env,"/guilds/"+guildId+"/channels");if(!r.ok)throw new Error("Não consegui localizar o canal de análise.");const a=await r.json(),c=a.find(x=>x.type===0&&x.name==="🛡️┃analise-de-verificacoes");if(!c)throw new Error("Execute /configurar-verificacao-criadores primeiro.");return c}
 async function ensureVerifiedRole(env,guildId){const r=await discord(env,"/guilds/"+guildId+"/roles");if(!r.ok)throw new Error("Não consegui consultar os cargos.");const a=await r.json();let role=a.find(x=>x.name==="💎 Verificado");if(!role){const n=await discord(env,"/guilds/"+guildId+"/roles",{method:"POST",body:JSON.stringify({name:"💎 Verificado",color:0x8B5CF6,permissions:"0"})});if(!n.ok)throw new Error("Não consegui criar o cargo 💎 Verificado.");role=await n.json()}return role.id}
@@ -1370,7 +1370,7 @@ export default {
         return accepted;
       }
       const modalSubmission = interaction.type === 5 && interaction.data?.custom_id !== "creator_verification_request";
-      const slowCommand = interaction.type === 2 && ["configurar-bunker-control", "configurar-verificacao-criadores", "configurar-fundador", "criar-os-brabos"].includes(interaction.data?.name);
+      const slowCommand = interaction.type === 2 && ["configurar-bunker-control", "configurar-verificacao-criadores", "configurar-fundador", "criar-os-brabos", "configurar-comunidade", "configurar-bunker", "fundador-auditar"].includes(interaction.data?.name);
       if (modalSubmission || slowCommand) {
         ctx.waitUntil(finishDeferredInteraction(interaction, env));
         return json({ type: 5, data: { flags: 64 } });
