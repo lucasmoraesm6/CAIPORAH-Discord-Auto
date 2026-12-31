@@ -13,9 +13,9 @@ function json(data, status = 200) {
 }
 function isFounderCenter(interaction) {
   return (interaction?.type === 2 && [
-    "fundador-painel", "fundador-estatisticas", "fundador-seguranca", "fundador-moderacao", "fundador-sentinela"
+    "fundador-painel"
   ].includes(interaction.data?.name)) ||
-    (interaction?.type === 3 && /^fc:(stats|security|moderation|sentinel|home)$/.test(interaction.data?.custom_id || ""));
+    (interaction?.type === 3 && /^fc:(stats|security|moderation|sentinel|home|refresh|moderation-enable)$/.test(interaction.data?.custom_id || ""));
 }
 export default {
   async fetch(request, env, ctx) {
@@ -50,7 +50,7 @@ export default {
         }).catch(() => null);
       }
     })());
-    return json({ type: 5, data: { flags: 64 } });
+    return json(interaction.type === 3 ? { type: 6 } : { type: 5, data: { flags: 64 } });
   },
   async scheduled(controller, env, ctx) {
     if (worker.scheduled) return worker.scheduled(controller, env, ctx);
