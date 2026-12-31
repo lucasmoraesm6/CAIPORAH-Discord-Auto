@@ -192,10 +192,12 @@ async function createBrabosCategory(env, guildId) {
     memberEntry.allow = (BigInt(memberEntry.allow || "0") & ~1024n).toString();
     memberEntry.deny = (BigInt(memberEntry.deny || "0") | 1024n).toString();
     ensureView(staffRole.id, 0, child.type === 2 ? "3146752" : child.type === 0 ? "68608" : "0");
-    ensureView(brabosRole.id, 0, child.type === 2 ? "1049600" : child.type === 0 ? "68608" : "0");
+    ensureView(brabosRole.id, 0, child.type === 2 ? "3146752" : child.type === 0 ? "68608" : "0");
     const updated = await discord(env, `/channels/${child.id}`, { method: "PATCH", body: JSON.stringify({ permission_overwrites: merged }) });
     if (!updated.ok) throw new Error(`Não consegui liberar o acesso ao canal existente ${child.name}.`);
   }
+  // A categoria Brabos contém também canais operacionais do Bunker; reaplique as exceções privadas.
+  await repairBunkerPermissions(env);
   return category.id;
 }
 
@@ -677,6 +679,8 @@ async function setupCommunity(env, guildId) {
       if (!cp.ok) throw new Error("Falha ao proteger #" + child.name + ".");
     }
   }
+  // A organização geral não pode reabrir o canal privado do Bunker por herança/sobrescrita.
+  await repairBunkerPermissions(env);
 
   const support = cat("SUPORTE");
   if (support) {
