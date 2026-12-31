@@ -433,6 +433,8 @@ async function runFounderAudit(env, guildId, actorId) {
     } else findings.push("Não consegui conferir a posição do bot na hierarquia.");
   }
   const dangerousRoleBits = [[8n,"Administrador"],[16n,"Gerenciar canais"],[32n,"Gerenciar servidor"],[4n,"Banir membros"],[2n,"Expulsar membros"],[268435456n,"Gerenciar cargos"],[536870912n,"Gerenciar webhooks"]];
+  const everyoneRole = roles.find(r => r.id === guildId);
+  if (everyoneRole && (BigInt(everyoneRole.permissions || "0") & 8n) !== 0n) findings.push("BRECHA: o cargo @everyone possui a permissão Administrador.");
   for (const role of roles) {
     const risky = dangerousRoleBits.filter(([bit]) => (BigInt(role.permissions || "0") & bit) !== 0n).map(([,label]) => label);
     if (risky.length && ["membro","brabosrp","verificado"].includes(normalizeName(role.name))) findings.push("Permissões elevadas indevidas no cargo " + role.name + ": " + risky.join(", ") + ".");
@@ -450,7 +452,8 @@ async function runFounderAudit(env, guildId, actorId) {
     for (const ch of children) {
       if (member && (ch.permission_overwrites || []).some(p => p.id === member.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`BRECHA: o cargo Membro possui acesso ao canal #${ch.name}.`);
       for (const [name, role] of [["Brabos RP",brabos],["Staff",staff]]) {
-        if (role && !(ch.permission_overwrites || []).some(p => p.id === role.id && (BigInt(p.allow || "0") & 1024n) !== 0n)) findings.push(`Permissão de visualização ausente em #${ch.name} para ${name}.`);
+        const required = ch.type === 2 ? 3146752n : 1024n;
+        if (role && !(ch.permission_overwrites || []).some(p => p.id === role.id && (BigInt(p.allow || "0") & required) === required)) findings.push(`Permissões de acesso ${ch.type === 2 ? "e fala" : "visualização"} ausentes em #${ch.name} para ${name}.`);
       }
     }
     try { await createBrabosCategory(env, guildId); repairs.push('Categoria Brabos RP e canais internos protegidos: acesso somente para Brabos RP aprovado e Staff; Membro bloqueado.'); }
@@ -483,6 +486,7 @@ async function runFounderAudit(env, guildId, actorId) {
   if (!review) findings.push("Canal de revisão da certificação não identificado automaticamente pelo nome; conferir o destino da função findCertificationReviewChannel.");
   try { await repairBunkerPermissions(env); repairs.push("Permissões do Bunker revisadas: controle exclusivo da Staff, status público somente leitura para Brabos e dados/logs protegidos."); } catch (e) { errors.push("Correção das permissões do Bunker: " + (e.message || String(e))); }
   try { await setupCreatorVerification(env, guildId); repairs.push("Permissões da categoria e dos canais de verificação de criadores corrigidas."); } catch (e) { errors.push("Correção da verificação de criadores: " + (e.message || String(e))); }
+  try { await repairCertificationEntryPermissions(env, guildId); repairs.push("Canal de solicitação Brabos restrito a Membro e Staff; @everyone bloqueado."); } catch (e) { errors.push("Correção do acesso à certificação Brabos: " + (e.message || String(e))); }
   const founderArea = await setupFounderArea(env, guildId).catch(e => { errors.push("Área de logs do Fundador: " + (e.message || String(e))); return null; });
   if (founderArea) repairs.push("Área privada Fundador verificada; #comandos-fundador e #logs-fundador configurados.");
   const uniqueFindings = [...new Set(findings)];
@@ -578,6 +582,25 @@ function channelGuide(name) {
     if (keys.split("|").some(key => n.includes(normalizeName(key)))) return guide;
   }
   return "Use este espaço para o assunto indicado pelo nome do canal. Mantenha o respeito, evite spam e siga as regras gerais do servidor.";
+}
+
+async function repairCertificationEntryPermissions(env,guildId) {
+  const [rolesRes,channelsRes]=await Promise.all([discord(env,"/guilds/"+guildId+"/roles"),discord(env,"/guilds/"+guildId+"/channels")]);
+  if(!rolesRes.ok||!channelsRes.ok)throw new Error("Não consegui consultar cargos e canais da certificação.");
+  const roles=await rolesRes.json(),channels=await channelsRes.json();
+  const member=roles.find(r=>normalizeName(r.name)==="membro"),staff=roles.find(r=>normalizeName(r.name)==="staff");
+  if(!member||!staff)throw new Error('Os cargos "Membro" e "Staff" precisam existir.');
+  const category=channels.find(c=>c.type===4&&normalizeName(c.name)==="acessobrabosrp");
+  if(!category)throw new Error('Categoria "ACESSO BRABOS RP" não encontrada.');
+  const categoryPerms=[{id:guildId,type:0,deny:"1024"},{id:member.id,type:0,allow:"1024"},{id:staff.id,type:0,allow:"1024"}];
+  const updated=await discord(env,"/channels/"+category.id,{method:"PATCH",body:JSON.stringify({permission_overwrites:categoryPerms})});
+  if(!updated.ok)throw new Error("Não consegui proteger a categoria de entrada Brabos RP.");
+  const channel=channels.find(c=>c.type===0&&c.parent_id===category.id&&["solicitarcertificacao","pedircertificacao"].includes(normalizeName(c.name)));
+  if(!channel)throw new Error("Canal de solicitação de certificação não encontrado.");
+  const channelPerms=[{id:guildId,type:0,deny:"3072"},{id:member.id,type:0,allow:"68608"},{id:staff.id,type:0,allow:"68608"}];
+  const saved=await discord(env,"/channels/"+channel.id,{method:"PATCH",body:JSON.stringify({permission_overwrites:channelPerms})});
+  if(!saved.ok)throw new Error("Não consegui proteger o canal de solicitação de certificação.");
+  return true;
 }
 
 async function setupCommunity(env, guildId) {
