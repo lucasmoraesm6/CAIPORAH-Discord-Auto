@@ -499,7 +499,7 @@ async function runFounderAudit(env, guildId, actorId) {
   const uniqueFindings = [...new Set(findings)];
   const status = errors.length ? "CONCLUÍDO COM PENDÊNCIAS" : uniqueFindings.length ? "AUDITORIA COM ALERTAS" : "SEM ALERTAS DETECTADOS";
   const report = {
-    status, at: new Date().toISOString(), actorId,
+    status, at: new Date().toISOString(), actorId, logChannelId,
     totals: { roles: roles.length, channels: channels.filter(ch => ch.type !== 4).length, categories: channels.filter(ch => ch.type === 4).length, commandsChecked: expectedCommands.length, findings: uniqueFindings.length, repairs: repairs.length, errors: errors.length },
     findings: uniqueFindings, repairs, errors
   };
@@ -1310,11 +1310,10 @@ export default {
               payload = { content: "Use /fundador-auditar dentro de #comandos-fundador." };
             } else {
               const report = await runFounderAudit(env, guildId, userId);
-              const area = await setupFounderArea(env, guildId);
               payload = { embeds: [{
                 title: "🛡️ Auditoria do CAIPORAH concluída",
                 color: report.errors.length ? 0xEF4444 : report.findings.length ? 0xEAB308 : 0x22C55E,
-                description: "**Status:** " + report.status + "\\n**Cargos:** " + report.totals.roles + " • **Categorias:** " + report.totals.categories + " • **Canais:** " + report.totals.channels + "\\n**Alertas:** " + report.totals.findings + " • **Correções:** " + report.totals.repairs + " • **Erros:** " + report.totals.errors + "\\n\\nRelatório detalhado enviado para <#" + area.logChannelId + ">."
+                description: "**Status:** " + report.status + "\\n**Cargos:** " + report.totals.roles + " • **Categorias:** " + report.totals.categories + " • **Canais:** " + report.totals.channels + "\\n**Alertas:** " + report.totals.findings + " • **Correções:** " + report.totals.repairs + " • **Erros:** " + report.totals.errors + "\\n\\nRelatório detalhado enviado para <#" + (report.logChannelId || "canal de logs") + ">."
               }] };
             }
           } catch (error) {
