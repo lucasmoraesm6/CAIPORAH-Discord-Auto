@@ -49,10 +49,10 @@ async function createChannel(env, guildId, payload) {
   if (!r.ok) throw new Error("Falha ao criar #" + payload.name + " (HTTP " + r.status + "): " + (await r.text()).slice(0, 240));
   return r.json();
 }
-async function ensureText(env, guildId, channels, categoryId, name, topic, overwrites) {
-  let ch = channels.find(c => c.type === 0 && c.parent_id === categoryId && c.name === name);
+async function ensureText(env, guildId, channels, categoryId, name, topic, overwrites, legacyNames = []) {
+  let ch = channels.find(c => c.type === 0 && c.parent_id === categoryId && (c.name === name || legacyNames.includes(c.name)));
   if (ch) {
-    const r = await api(env, "/channels/" + ch.id, { method: "PATCH", body: JSON.stringify({ topic, permission_overwrites: overwrites }) });
+    const r = await api(env, "/channels/" + ch.id, { method: "PATCH", body: JSON.stringify({ name, topic, permission_overwrites: overwrites }) });
     if (!r.ok) throw new Error("Falha ao proteger #" + name + ".");
     return r.json();
   }
@@ -72,13 +72,18 @@ async function setup(env, guildId) {
     ...(gd?.owner_id ? [{ id: gd.owner_id, type: 1, allow: SEND }] : []),
     ...(botUser?.id ? [{ id: botUser.id, type: 1, allow: "68608" }] : [])
   ];
-  let category = channels.find(c => c.type === 4 && c.name === "◆ CONEXÃO VIVA");
+  let category = channels.find(c => c.type === 4 && ["💜・CONEXÃO VIVA", "◆ CONEXÃO VIVA"].includes(c.name));
   if (category) {
-    const r = await api(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ permission_overwrites: base }) });
+    const r = await api(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ name: "💜・CONEXÃO VIVA", position: 0, permission_overwrites: base }) });
     if (!r.ok) throw new Error("Não consegui atualizar as permissões da categoria CONEXÃO VIVA.");
     category = await r.json();
-  } else category = await createChannel(env, guildId, { name: "◆ CONEXÃO VIVA", type: 4, permission_overwrites: base });
-  const panel = await ensureText(env, guildId, channels, category.id, "conexao-viva", "Central de encontros CAIPORAH • acesso exclusivo ao cargo Membro.", base);
+  } else category = await createChannel(env, guildId, { name: "💜・CONEXÃO VIVA", type: 4, position: 0, permission_overwrites: base });
+  if (category.position !== 0) {
+    const top = await api(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ position: 0 }) });
+    if (!top.ok) throw new Error("Não consegui mover CONEXÃO VIVA para o topo do servidor.");
+    category = await top.json();
+  }
+  const panel = await ensureText(env, guildId, channels, category.id, "💜・conexao-viva", "Central de encontros CAIPORAH • acesso exclusivo ao cargo Membro.", base, ["conexao-viva"]);
   const privateOverwrites = [
     { id: guildId, type: 0, deny: VIEW },
     { id: memberRole.id, type: 0, deny: VIEW },
@@ -87,7 +92,7 @@ async function setup(env, guildId) {
     ...(gd?.owner_id ? [{ id: gd.owner_id, type: 1, allow: SEND }] : []),
     ...(botUser?.id ? [{ id: botUser.id, type: 1, allow: SEND }] : [])
   ];
-  const data = await ensureText(env, guildId, channels, category.id, "conexao-viva-dados", "Armazenamento privado do módulo CONEXÃO VIVA. Não apagar mensagens.", privateOverwrites);
+  const data = await ensureText(env, guildId, channels, category.id, "🔒・conexao-viva-dados", "Armazenamento privado do módulo CONEXÃO VIVA. Não apagar mensagens.", privateOverwrites, ["conexao-viva-dados"]);
   const messages = await api(env, "/channels/" + panel.id + "/messages?limit=50");
   if (!messages.ok) throw new Error("Não consegui verificar o painel existente.");
   const old = (await messages.json()).find(m => (m.embeds || []).some(e => e.footer?.text === "CAIPORAH • CONEXÃO VIVA"));
@@ -144,8 +149,8 @@ async function findChannels(env, guildId) {
   const r = await api(env, "/guilds/" + guildId + "/channels");
   if (!r.ok) throw new Error("Não consegui consultar a estrutura do CONEXÃO VIVA.");
   const channels = await r.json();
-  const cat = channels.find(c => c.type === 4 && c.name === "◆ CONEXÃO VIVA");
-  const data = cat && channels.find(c => c.type === 0 && c.parent_id === cat.id && c.name === "conexao-viva-dados");
+  const cat = channels.find(c => c.type === 4 && ["💜・CONEXÃO VIVA", "◆ CONEXÃO VIVA"].includes(c.name));
+  const data = cat && channels.find(c => c.type === 0 && c.parent_id === cat.id && ["🔒・conexao-viva-dados", "conexao-viva-dados"].includes(c.name));
   return { channels, cat, data };
 }
 async function closeSession(env, guildId, sessionId, actorId, staff) {
@@ -194,8 +199,8 @@ async function handle(interaction, env) {
     } catch (e) { return reply({ type: 4, data: { content: e.message, flags: 64 } }); }
   }
   if (!hasMember) return reply({ type: 4, data: { content: "🔒 Acesso exclusivo para membros verificados. Aceite as regras para receber o cargo **Membro** e liberar o CONEXÃO VIVA.", flags: 64 } });
-  const cat = channels.find(c => c.type === 4 && c.name === "◆ CONEXÃO VIVA");
-  const data = cat && channels.find(c => c.type === 0 && c.parent_id === cat.id && c.name === "conexao-viva-dados");
+  const cat = channels.find(c => c.type === 4 && ["💜・CONEXÃO VIVA", "◆ CONEXÃO VIVA"].includes(c.name));
+  const data = cat && channels.find(c => c.type === 0 && c.parent_id === cat.id && ["🔒・conexao-viva-dados", "conexao-viva-dados"].includes(c.name));
   if (!cat || !data) return reply({ type: 4, data: { content: "O CONEXÃO VIVA ainda não foi configurado pela Staff.", flags: 64 } });
   const loaded = await loadState(env, data.id);
   if (custom === PREFIX + "leave") {
@@ -228,7 +233,7 @@ async function handle(interaction, env) {
       ...(staffRole ? [{ id: staffRole.id, type: 0, allow: VOICE }] : []),
       ...(founderRole ? [{ id: founderRole.id, type: 0, allow: VOICE }] : [])
     ];
-    const room = await createChannel(env, guildId, { name: "🎧 " + activityId + "-" + sessionId.slice(0, 4), type: 2, parent_id: cat.id, user_limit: 5, permission_overwrites: allowed });
+    const room = await createChannel(env, guildId, { name: "🎧・" + activityId + "・" + sessionId.slice(0, 4), type: 2, parent_id: cat.id, user_limit: 5, permission_overwrites: allowed });
     const textOverwrites = [
       { id: guildId, type: 0, deny: VIEW },
       { id: memberRole.id, type: 0, deny: VIEW },
@@ -238,7 +243,7 @@ async function handle(interaction, env) {
     ];
     let textRoom;
     try {
-      textRoom = await createChannel(env, guildId, { name: "sala-" + sessionId, type: 0, parent_id: cat.id, topic: "Sala temporária de " + activity[1] + ". Participantes: " + participants.map(p => p.userId).join(", "), permission_overwrites: textOverwrites });
+      textRoom = await createChannel(env, guildId, { name: "💬・sala-" + sessionId, type: 0, parent_id: cat.id, topic: "Sala temporária de " + activity[1] + ". Participantes: " + participants.map(p => p.userId).join(", "), permission_overwrites: textOverwrites });
     } catch (e) {
       await api(env, "/channels/" + room.id, { method: "DELETE" });
       throw e;
