@@ -72,17 +72,14 @@ async function setup(env, guildId) {
     ...(gd?.owner_id ? [{ id: gd.owner_id, type: 1, allow: SEND }] : []),
     ...(botUser?.id ? [{ id: botUser.id, type: 1, allow: "68608" }] : [])
   ];
+  const inicio = channels.find(c => c.type === 4 && norm(c.name).includes("inicio"));
+  const targetPosition = inicio ? inicio.position + 1 : 1;
   let category = channels.find(c => c.type === 4 && ["💜・CONEXÃO VIVA", "◆ CONEXÃO VIVA"].includes(c.name));
   if (category) {
-    const r = await api(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ name: "💜・CONEXÃO VIVA", position: 0, permission_overwrites: base }) });
+    const r = await api(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ name: "💜・CONEXÃO VIVA", position: targetPosition, permission_overwrites: base }) });
     if (!r.ok) throw new Error("Não consegui atualizar as permissões da categoria CONEXÃO VIVA.");
     category = await r.json();
-  } else category = await createChannel(env, guildId, { name: "💜・CONEXÃO VIVA", type: 4, position: 0, permission_overwrites: base });
-  if (category.position !== 0) {
-    const top = await api(env, "/channels/" + category.id, { method: "PATCH", body: JSON.stringify({ position: 0 }) });
-    if (!top.ok) throw new Error("Não consegui mover CONEXÃO VIVA para o topo do servidor.");
-    category = await top.json();
-  }
+  } else category = await createChannel(env, guildId, { name: "💜・CONEXÃO VIVA", type: 4, position: targetPosition, permission_overwrites: base });
   const panel = await ensureText(env, guildId, channels, category.id, "💜・conexao-viva", "Central de encontros CAIPORAH • acesso exclusivo ao cargo Membro.", base, ["conexao-viva"]);
   const privateOverwrites = [
     { id: guildId, type: 0, deny: VIEW },
